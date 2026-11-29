@@ -4,8 +4,9 @@ namespace App\Http\Controllers\Reviewer;
 
 use App\Http\Controllers\Controller;
 use App\Models\FinalDraft;
-use App\Models\MataKuliah;
-use App\Services\NotificationService;
+use App\Models\FinalDraftReview;
+use App\Models\FinalDraftReviewHistory;
+use App\Services\FinalDraftReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -16,27 +17,40 @@ class FinalDraftController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        
-        // Ambil mata kuliah yang ditugaskan ke reviewer ini
-        $mataKuliahIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id')->toArray();
-        
-        $query = FinalDraft::whereIn('mata_kuliah_id', $mataKuliahIds)
-            ->with(['penyusunApplication', 'mataKuliah.jurusan']);
+
+        // Hanya tampilkan Final Draft yang memiliki snapshot tugas review milik reviewer ini (Blind Review)
+        $query = FinalDraft::whereHas('reviews', fn ($q) => $q->where('reviewer_id', $user->id))
+            ->with([
+                'penyusunApplication.periode',
+                'mataKuliah.jurusan',
+                'reviews' => fn ($q) => $q->where('reviewer_id', $user->id),
+            ]);
 
         // Search
         if ($request->filled('search')) {
             $search = $request->search;
-            $query->where(function($q) use ($search) {
+            $query->where(function ($q) use ($search) {
                 $q->where('judul_modul', 'like', "%{$search}%")
-                  ->orWhereHas('penyusunApplication', function($qp) use ($search) {
+                  ->orWhereHas('penyusunApplication', function ($qp) use ($search) {
                       $qp->where('nama_penyusun', 'like', "%{$search}%");
                   });
             });
         }
 
-        // Filter status
+        // Filter berdasarkan status tugas milik reviewer ini sendiri
         if ($request->filled('status')) {
-            $query->where('status', $request->status);
+            $status = $request->status;
+            if ($status === 'pending_review') {
+                $query->whereHas('reviews', fn ($q) => $q->where('reviewer_id', $user->id)->where('task_status', FinalDraftReview::TASK_PENDING));
+            } elseif ($status === 'approved') {
+                $query->whereHas('reviews', fn ($q) => $q->where('reviewer_id', $user->id)->where('decision', FinalDraftReview::DECISION_APPROVED));
+            } elseif ($status === 'revision') {
+                $query->whereHas('reviews', fn ($q) => $q->where('reviewer_id', $user->id)->where('decision', FinalDraftReview::DECISION_REVISION));
+            } elseif ($status === 'rejected') {
+                $query->whereHas('reviews', fn ($q) => $q->where('reviewer_id', $user->id)->where('decision', FinalDraftReview::DECISION_REJECTED));
+            } else {
+                $query->where('status', $status);
+            }
         }
 
         $finalDrafts = $query->orderBy('uploaded_at', 'desc')->paginate(15)->withQueryString();
@@ -46,19 +60,42 @@ class FinalDraftController extends Controller
 
     public function show(FinalDraft $finalDraft)
     {
-        // Pastikan reviewer memiliki wewenang atas mata kuliah ini
-        if ($finalDraft->mataKuliah->reviewer_id !== Auth::id()) {
+        $userId = Auth::id();
+
+        // Otorisasi ketat berbasis snapshot: hanya reviewer yang ada pada snapshot Final Draft ini
+        $myReview = FinalDraftReview::where('final_draft_id', $finalDraft->id)
+            ->where('reviewer_id', $userId)
+            ->first();
+
+        if (!$myReview) {
             abort(403, 'Anda tidak memiliki hak akses untuk mereview final draft ini.');
         }
 
-        $finalDraft->load(['penyusunApplication.user', 'mataKuliah.jurusan']);
+        $finalDraft->load([
+            'penyusunApplication.user',
+            'penyusunApplication.periode',
+            'mataKuliah.jurusan',
+            'versions',
+        ]);
 
-        return view('reviewer.final-draft.show', compact('finalDraft'));
+        // Blind Review: hanya muat riwayat penilaian milik reviewer ini sendiri
+        $myHistories = FinalDraftReviewHistory::where('final_draft_id', $finalDraft->id)
+            ->where('reviewer_id', $userId)
+            ->where('action', 'review_submitted')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        return view('reviewer.final-draft.show', compact('finalDraft', 'myReview', 'myHistories'));
     }
 
     public function download(FinalDraft $finalDraft)
     {
-        if ($finalDraft->mataKuliah->reviewer_id !== Auth::id()) {
+        $hasAccess = FinalDraftReview::where('final_draft_id', $finalDraft->id)
+            ->where('reviewer_id', Auth::id())
+            ->exists();
+
+        if (!$hasAccess) {
             abort(403, 'Anda tidak memiliki hak akses untuk mendownload file ini.');
         }
 
@@ -71,56 +108,53 @@ class FinalDraftController extends Controller
 
     public function validateDraft(Request $request, FinalDraft $finalDraft)
     {
-        if ($finalDraft->mataKuliah->reviewer_id !== Auth::id()) {
+        $hasAccess = FinalDraftReview::where('final_draft_id', $finalDraft->id)
+            ->where('reviewer_id', Auth::id())
+            ->exists();
+
+        if (!$hasAccess) {
             abort(403, 'Anda tidak memiliki hak akses untuk memvalidasi draft ini.');
         }
 
+        if ($finalDraft->isArchivedPeriode()) {
+            return redirect()->back()
+                ->with('error', 'Final Draft pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         $request->validate([
-            'status' => 'required|in:approved,rejected',
-            'catatan_reviewer' => 'required_if:status,rejected|nullable|string|max:1000',
+            'status' => 'required|in:approved,revision,rejected',
+            'catatan_reviewer' => 'required_if:status,revision,rejected|nullable|string|max:1000',
         ], [
-            'catatan_reviewer.required_if' => 'Catatan reviewer wajib diisi jika Anda menolak final draft.',
+            'catatan_reviewer.required_if' => 'Catatan reviewer wajib diisi jika Anda meminta revisi atau menolak final draft.',
         ]);
 
         try {
-            $oldStatus = $finalDraft->status;
-            $statusNew = $request->status === 'approved' ? 'approved_by_reviewer' : 'rejected_by_reviewer';
+            $result = app(FinalDraftReviewService::class)->submitIndividualReview(
+                $finalDraft,
+                Auth::user(),
+                $request->status,
+                $request->catatan_reviewer
+            );
 
-            $finalDraft->update([
-                'status' => $statusNew,
-                'catatan_reviewer' => $request->catatan_reviewer,
-                'reviewer_validated_at' => now(),
-                'reviewer_validated_by' => Auth::id(),
-            ]);
-
-            Log::info('Final draft validated by Reviewer', [
-                'final_draft_id' => $finalDraft->id,
-                'decision' => $statusNew,
-                'reviewer_id' => Auth::id(),
-                'reviewer_name' => Auth::user()->name
-            ]);
-
-            // Kirim notifikasi email ke Penyusun (dan ke tim LPM jika disetujui) hanya jika status berubah
-            if ($oldStatus !== $statusNew) {
-                $finalDraft->loadMissing(['penyusunApplication', 'mataKuliah']);
-                app(NotificationService::class)->sendFinalDraftReviewerValidated(
-                    $finalDraft,
-                    $statusNew,
-                    $request->catatan_reviewer,
-                    Auth::user()->name
-                );
+            if (!$result['aggregated']) {
+                $message = 'Penilaian Anda berhasil disimpan. Final Draft masih menunggu penilaian dari Reviewer lainnya (Wait-All).';
+            } else {
+                $message = match ($result['final_status']) {
+                    'approved_by_reviewer' => 'Seluruh Reviewer telah menyetujui Final Draft. Dokumen diteruskan ke LPM.',
+                    'revision_by_reviewer' => 'Seluruh Reviewer telah selesai meninjau. Final Draft dikembalikan ke penyusun untuk revisi.',
+                    default => 'Seluruh Reviewer telah selesai meninjau. Final Draft ditolak.',
+                };
             }
 
-            $message = $request->status === 'approved' 
-                ? 'Final draft disetujui dan akan dilanjutkan ke LPM.' 
-                : 'Final draft ditolak dan dikembalikan ke penyusun untuk perbaikan.';
-
-            return redirect()->route('reviewer.final-draft.index')
+            return redirect()->route('reviewer.final-draft.show', $finalDraft)
                 ->with('success', $message);
-                
+        } catch (\DomainException | \InvalidArgumentException $e) {
+            return redirect()->back()
+                ->with('error', $e->getMessage())
+                ->withInput();
         } catch (\Exception $e) {
             Log::error('Error validating final draft by Reviewer: ' . $e->getMessage());
-            
+
             return redirect()->back()
                 ->with('error', 'Terjadi kesalahan saat memvalidasi final draft: ' . $e->getMessage());
         }

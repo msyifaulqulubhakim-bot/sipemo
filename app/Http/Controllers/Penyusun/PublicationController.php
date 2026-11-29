@@ -38,6 +38,12 @@ class PublicationController extends Controller
             abort(403, 'Aplikasi belum disetujui.');
         }
 
+        // Pastikan periode belum diarsipkan (read-only)
+        if ($penyusunApplication->periode?->isArchived()) {
+            return redirect()->route('penyusun.publication.index')
+                ->with('error', 'Publikasi pada periode yang telah diarsipkan bersifat read-only.');
+        }
+
         // Pastikan ada final draft yang sudah disetujui
         $finalDraft = $penyusunApplication->finalDrafts()
             ->where('status', 'approved')
@@ -67,6 +73,12 @@ class PublicationController extends Controller
         // Pastikan aplikasi milik user yang login
         if ($penyusunApplication->email !== Auth::user()->email) {
             abort(403);
+        }
+
+        // Pastikan periode belum diarsipkan (read-only)
+        if ($penyusunApplication->periode?->isArchived()) {
+            return redirect()->route('penyusun.publication.index')
+                ->with('error', 'Publikasi pada periode yang telah diarsipkan bersifat read-only.');
         }
 
         $request->validate([

@@ -9,6 +9,7 @@ use App\Models\MataKuliah;
 use App\Models\Jurusan;
 use App\Models\User;
 use App\Services\NotificationService;
+use App\Services\PeriodeArchivingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -167,6 +168,8 @@ class PenyusunApplicationAdminController extends Controller
         foreach ($autoRejectedApps as $autoRejectedApp) {
             $notificationService->sendPenyusunRejected($autoRejectedApp, $autoRejectedApp->rejection_reason);
         }
+
+        app(PeriodeArchivingService::class)->tryAutoArchive($activePeriode, 'penyusun_approved');
 
         return redirect()->route('admin.penyusun.index')->with('status', 'Pengajuan disetujui dan akun penyusun dibuat/diperbarui.');
     }

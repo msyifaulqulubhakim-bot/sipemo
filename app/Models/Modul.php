@@ -23,6 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int|null $validated_by
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
+ * @mixin \Illuminate\Database\Eloquent\Model
  */
 class Modul extends Model
 {
@@ -47,6 +48,21 @@ class Modul extends Model
         'uploaded_at' => 'datetime',
         'validated_at' => 'datetime',
     ];
+
+    public function getStatusAttribute(): ?string
+    {
+        return $this->attributes['status'] ?? null;
+    }
+
+    public function getFilePathAttribute(): ?string
+    {
+        return $this->attributes['file_path'] ?? null;
+    }
+
+    public function getFileNameAttribute(): ?string
+    {
+        return $this->attributes['file_name'] ?? null;
+    }
 
     public function penyusunApplication(): BelongsTo
     {

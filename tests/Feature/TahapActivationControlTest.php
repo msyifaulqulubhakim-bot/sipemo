@@ -74,12 +74,23 @@ class TahapActivationControlTest extends TestCase
         $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[3]->fresh()->status);
         $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[4]->fresh()->status);
 
-        // 2. Aktif -> Nonaktif Sementara
+        // 2. Aktifkan Tahap 2 juga agar bisa menguji penonaktifan (minimal 1 tahap harus tetap aktif)
+        $this->actingAs($admin)
+            ->post(route('admin.periode.tahap.activate', [$periode, $tahaps[2]]))
+            ->assertSessionHas('success');
+
+        // Aktif -> Nonaktif Sementara pada Tahap 1 (berhasil karena Tahap 2 masih aktif)
         $resDeactivate = $this->actingAs($admin)
             ->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[1]]));
         $resDeactivate->assertSessionHas('success');
         $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[1]->fresh()->status);
         $this->assertNotNull($tahaps[1]->fresh()->deactivated_at);
+
+        // Coba nonaktifkan Tahap 2 (tahap aktif terakhir) -> harus ditolak
+        $this->actingAs($admin)
+            ->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[2]]))
+            ->assertSessionHas('error');
+        $this->assertEquals(TahapPenyusunan::STATUS_ACTIVE, $tahaps[2]->fresh()->status);
 
         // 3. Nonaktif Sementara -> Selesai (tidak ada penyusun approved belum tuntas)
         $resComplete = $this->actingAs($admin)
@@ -98,8 +109,9 @@ class TahapActivationControlTest extends TestCase
             ->assertSessionHas('error');
         $this->assertEquals(TahapPenyusunan::STATUS_COMPLETED, $tahaps[1]->fresh()->status);
 
-        // Pastikan Tahap 2 tidak otomatis aktif setelah Tahap 1 selesai
-        $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[2]->fresh()->status);
+        // Pastikan Tahap 3 dan 4 tetap nonaktif
+        $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[3]->fresh()->status);
+        $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[4]->fresh()->status);
 
         // Verifikasi audit history tercatat
         $this->assertTrue(PeriodeHistory::where('periode_id', $periode->id)->where('aksi', 'tahap_activate')->exists());
@@ -107,44 +119,32 @@ class TahapActivationControlTest extends TestCase
         $this->assertTrue(PeriodeHistory::where('periode_id', $periode->id)->where('aksi', 'tahap_complete')->exists());
     }
 
-    public function test_only_one_tahap_can_be_active_per_periode_backend_and_database(): void
+    public function test_up_to_four_tahaps_can_be_active_simultaneously_and_at_least_one_must_stay_active(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
         [$periode, $tahaps] = $this->createActivePeriodeWithFourTahaps();
 
-        // Aktifkan Tahap 1
-        $this->actingAs($admin)
-            ->post(route('admin.periode.tahap.activate', [$periode, $tahaps[1]]))
-            ->assertSessionHas('success');
-
-        // Coba aktifkan Tahap 2 -> harus ditolak
-        $resReject = $this->actingAs($admin)
-            ->post(route('admin.periode.tahap.activate', [$periode, $tahaps[2]]));
-        $resReject->assertSessionHas('error');
-        $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[2]->fresh()->status);
-
-        // Bypass langsung via query DB -> harus ditolak oleh unique_active_tahap_per_periode
-        $dbBlocked = false;
-        try {
-            DB::table('tahap_penyusunans')
-                ->where('id', $tahaps[2]->id)
-                ->update(['status' => TahapPenyusunan::STATUS_ACTIVE]);
-        } catch (\Throwable $e) {
-            $dbBlocked = true;
-            $this->assertStringContainsString('unique_active_tahap_per_periode', $e->getMessage());
+        // Aktifkan keempat tahap secara bersamaan -> semuanya harus berhasil
+        foreach ([1, 2, 3, 4] as $num) {
+            $this->actingAs($admin)
+                ->post(route('admin.periode.tahap.activate', [$periode, $tahaps[$num]]))
+                ->assertSessionHas('success');
+            $this->assertEquals(TahapPenyusunan::STATUS_ACTIVE, $tahaps[$num]->fresh()->status);
         }
-        $this->assertTrue($dbBlocked, 'Constraint database gagal memblokir dua tahap aktif dalam satu periode.');
 
-        // Nonaktifkan Tahap 1 -> aktifkan Tahap 2 -> harus berhasil
-        $this->actingAs($admin)
-            ->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[1]]))
-            ->assertSessionHas('success');
-        $this->actingAs($admin)
-            ->post(route('admin.periode.tahap.activate', [$periode, $tahaps[2]]))
-            ->assertSessionHas('success');
+        // Nonaktifkan Tahap 1, 2, 3 -> harus berhasil karena masih ada tahap aktif lain
+        foreach ([1, 2, 3] as $num) {
+            $this->actingAs($admin)
+                ->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[$num]]))
+                ->assertSessionHas('success');
+            $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[$num]->fresh()->status);
+        }
 
-        $this->assertEquals(TahapPenyusunan::STATUS_INACTIVE, $tahaps[1]->fresh()->status);
-        $this->assertEquals(TahapPenyusunan::STATUS_ACTIVE, $tahaps[2]->fresh()->status);
+        // Coba nonaktifkan Tahap 4 (tahap aktif terakhir) -> harus ditolak
+        $this->actingAs($admin)
+            ->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[4]]))
+            ->assertSessionHas('error');
+        $this->assertEquals(TahapPenyusunan::STATUS_ACTIVE, $tahaps[4]->fresh()->status);
     }
 
     public function test_complete_tahap_requires_all_approved_penyusun_moduls_to_be_approved(): void
@@ -273,8 +273,9 @@ class TahapActivationControlTest extends TestCase
         $modul = Modul::where('penyusun_application_id', $app->id)->where('tahap_id', $tahaps[1]->id)->first();
         $this->assertNotNull($modul);
 
-        // 3. Nonaktifkan sementara Tahap 1 -> dokumen tetap tersimpan, hapus/upload ditolak
-        $this->actingAs($admin)->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[1]]));
+        // 3. Aktifkan Tahap 2 agar Tahap 1 dapat dinonaktifkan sementara (minimal 1 tahap tetap aktif) -> dokumen tetap tersimpan, hapus/upload ditolak
+        $this->actingAs($admin)->post(route('admin.periode.tahap.activate', [$periode, $tahaps[2]]))->assertSessionHas('success');
+        $this->actingAs($admin)->post(route('admin.periode.tahap.deactivate', [$periode, $tahaps[1]]))->assertSessionHas('success');
 
         $this->assertDatabaseHas('moduls', ['id' => $modul->id]);
         $this->actingAs($penyusun)

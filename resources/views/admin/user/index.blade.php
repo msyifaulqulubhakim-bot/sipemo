@@ -72,7 +72,12 @@
                                                         LPM
                                                     </span>
                                                 @endif
-                                                @if(!$user->is_admin && !$user->is_penyusun && !$user->is_lpm)
+                                                @if($user->is_reviewer)
+                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                                        Reviewer
+                                                    </span>
+                                                @endif
+                                                @if(!$user->is_admin && !$user->is_penyusun && !$user->is_lpm && !$user->is_reviewer)
                                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
                                                         User
                                                     </span>

@@ -134,6 +134,8 @@ Route::middleware(['auth', 'admin'])->group(function () {
         'update' => 'admin.mata-kuliah.update',
         'destroy' => 'admin.mata-kuliah.destroy',
     ]);
+    Route::post('/admin/mata-kuliah/{mataKuliah}/reviewers', [MataKuliahController::class, 'assignReviewers'])->name('admin.mata-kuliah.assign-reviewers');
+    Route::delete('/admin/mata-kuliah/{mataKuliah}/reviewers/{reviewer}', [MataKuliahController::class, 'removeReviewer'])->name('admin.mata-kuliah.remove-reviewer');
 
     // Admin pengelolaan periode penyusunan
     Route::get('/admin/periode', [PeriodePenyusunanController::class, 'index'])->name('admin.periode.index');
@@ -144,6 +146,7 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin/periode/{periode}/edit', [PeriodePenyusunanController::class, 'edit'])->name('admin.periode.edit');
     Route::put('/admin/periode/{periode}', [PeriodePenyusunanController::class, 'update'])->name('admin.periode.update');
     Route::post('/admin/periode/{periode}/activate', [PeriodePenyusunanController::class, 'activate'])->name('admin.periode.activate');
+    Route::post('/admin/periode/{periode}/archive', [PeriodePenyusunanController::class, 'archive'])->name('admin.periode.archive');
     Route::post('/admin/periode/{periode}/tahap/{tahap}/activate', [PeriodePenyusunanController::class, 'activateTahap'])->name('admin.periode.tahap.activate');
     Route::post('/admin/periode/{periode}/tahap/{tahap}/deactivate', [PeriodePenyusunanController::class, 'deactivateTahap'])->name('admin.periode.tahap.deactivate');
     Route::post('/admin/periode/{periode}/tahap/{tahap}/complete', [PeriodePenyusunanController::class, 'completeTahap'])->name('admin.periode.tahap.complete');

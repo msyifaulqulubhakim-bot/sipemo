@@ -58,7 +58,7 @@ class ReviewerApplicationAdminController extends Controller
     public function show(ReviewerApplication $application)
     {
         // Ambil jurusan aktif yang memiliki mata kuliah untuk di-assign (S1 dan S2 PJJ PAI)
-        $jurusans = Jurusan::whereHas('mataKuliah')->with('mataKuliah.reviewer')->orderBy('id', 'asc')->get();
+        $jurusans = Jurusan::whereHas('mataKuliah')->with('mataKuliah.reviewers')->orderBy('id', 'asc')->get();
         
         // Ambil user reviewer jika statusnya approved
         $user = null;
@@ -66,7 +66,7 @@ class ReviewerApplicationAdminController extends Controller
         if ($application->status === 'approved') {
             $user = User::where('email', $application->email)->first();
             if ($user) {
-                $assignedMkIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id')->toArray();
+                $assignedMkIds = $user->assignedMataKuliahs()->pluck('mata_kuliahs.id')->toArray();
             }
         }
 
@@ -122,13 +122,33 @@ class ReviewerApplicationAdminController extends Controller
             $application->validated_by = Auth::id();
             $application->save();
 
-            // Set penugasan mata kuliah
-            // Reset yang sebelumnya ditugaskan ke reviewer ini
-            MataKuliah::where('reviewer_id', $user->id)->update(['reviewer_id' => null]);
-            
-            // Assign yang baru
-            if ($request->filled('mata_kuliah_ids')) {
-                MataKuliah::whereIn('id', $request->mata_kuliah_ids)->update(['reviewer_id' => $user->id]);
+            // Set penugasan mata kuliah pada tabel pivot (tanpa menghapus reviewer lain & tanpa mengubah snapshot Final Draft berjalan)
+            $selectedMkIds = collect($request->input('mata_kuliah_ids', []))
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            $user->assignedMataKuliahs()->syncWithPivotValues($selectedMkIds, [
+                'assigned_by' => Auth::id(),
+            ]);
+
+            // Kompatibilitas kolom lama reviewer_id pada mata_kuliahs
+            $removedMkIds = MataKuliah::where('reviewer_id', $user->id)
+                ->when(!empty($selectedMkIds), fn ($q) => $q->whereNotIn('id', $selectedMkIds))
+                ->pluck('id');
+
+            foreach ($removedMkIds as $mkId) {
+                $fallbackReviewerId = DB::table('mata_kuliah_reviewer')
+                    ->where('mata_kuliah_id', $mkId)
+                    ->value('reviewer_id');
+                MataKuliah::whereKey($mkId)->update(['reviewer_id' => $fallbackReviewerId]);
+            }
+
+            if (!empty($selectedMkIds)) {
+                MataKuliah::whereIn('id', $selectedMkIds)
+                    ->whereNull('reviewer_id')
+                    ->update(['reviewer_id' => $user->id]);
             }
         });
 
@@ -179,11 +199,21 @@ class ReviewerApplicationAdminController extends Controller
                 // Ambil user
                 $user = User::where('email', $application->email)->first();
                 if ($user) {
-                    // Reset mata kuliah reviewer_id
-                    MataKuliah::where('reviewer_id', $user->id)->update(['reviewer_id' => null]);
+                    // Lepas penugasan masa depan pada pivot & kolom lama (snapshot Final Draft tetap utuh)
+                    $affectedMkIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id');
+                    $user->assignedMataKuliahs()->detach();
 
-                    // Hapus user jika hanya reviewer
-                    if ($user->is_reviewer && !$user->is_admin && !$user->is_lpm && !$user->is_penyusun) {
+                    foreach ($affectedMkIds as $mkId) {
+                        $fallbackReviewerId = DB::table('mata_kuliah_reviewer')
+                            ->where('mata_kuliah_id', $mkId)
+                            ->value('reviewer_id');
+                        MataKuliah::whereKey($mkId)->update(['reviewer_id' => $fallbackReviewerId]);
+                    }
+
+                    $hasReviewHistory = \App\Models\FinalDraftReview::where('reviewer_id', $user->id)->exists();
+
+                    // Hapus user hanya jika tidak punya role lain dan tidak punya riwayat snapshot review
+                    if (!$hasReviewHistory && $user->is_reviewer && !$user->is_admin && !$user->is_lpm && !$user->is_penyusun) {
                         $user->delete();
                     } else {
                         $user->is_reviewer = false;

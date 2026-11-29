@@ -51,29 +51,39 @@
     $isAnyAdvancedStageApproved = $finalDraftApproved || ($hasPublication && $publicationStatus === 'approved');
 
     // Cek tahap yang sedang aktif (hanya dari periode yang berstatus aktif)
+    $appTimezone = config('app.timezone', 'Asia/Jakarta');
+    $now = now()->timezone($appTimezone);
     $currentTahap = \App\Models\TahapPenyusunan::inActivePeriod()->current()->first();
     $nextTahap = \App\Models\TahapPenyusunan::inActivePeriod()
-        ->where('tanggal_mulai', '>', now()->toDateString())
+        ->where('status', \App\Models\TahapPenyusunan::STATUS_INACTIVE)
+        ->where('tanggal_mulai', '>', $now->toDateString())
         ->orderBy('tanggal_mulai', 'asc')
         ->first();
     
     $deadlineInfo = null;
     if ($currentTahap) {
+        $endAt = $currentTahap->tanggal_selesai
+            ? $currentTahap->tanggal_selesai->copy()->timezone($appTimezone)->endOfDay()
+            : null;
         $deadlineInfo = [
             'nama_tahap' => $currentTahap->nama_tahap,
             'tanggal_selesai' => $currentTahap->tanggal_selesai,
-            'is_overdue' => now()->toDateString() > $currentTahap->tanggal_selesai,
-            'days_left' => now()->diffInDays($currentTahap->tanggal_selesai, false)
+            'is_overdue' => $now->toDateString() > $currentTahap->tanggal_selesai,
+            'days_left' => $endAt ? (int) floor($now->diffInDays($endAt, false)) : 0
         ];
     }
     
     $nextTahapInfo = null;
-    if ($nextTahap) {
-        $nextTahapInfo = [
-            'nama_tahap' => $nextTahap->nama_tahap,
-            'tanggal_mulai' => $nextTahap->tanggal_mulai,
-            'days_until_start' => now()->diffInDays($nextTahap->tanggal_mulai, false)
-        ];
+    if ($nextTahap && $nextTahap->tanggal_mulai) {
+        $startAt = $nextTahap->tanggal_mulai->copy()->timezone($appTimezone)->startOfDay();
+        $exactDaysUntilStart = $now->diffInDays($startAt, false);
+        if ($exactDaysUntilStart > 0) {
+            $nextTahapInfo = [
+                'nama_tahap' => $nextTahap->nama_tahap,
+                'tanggal_mulai' => $nextTahap->tanggal_mulai,
+                'days_until_start' => $exactDaysUntilStart,
+            ];
+        }
     }
     
     // Tentukan notifikasi yang perlu ditampilkan
@@ -100,12 +110,16 @@
 
 
     // Notifikasi tahap yang akan datang
-    if ($nextTahapInfo && $nextTahapInfo['days_until_start'] <= 7 && $nextTahapInfo['days_until_start'] >= 0) {
+    if ($nextTahapInfo && $nextTahapInfo['days_until_start'] <= 7 && $nextTahapInfo['days_until_start'] > 0) {
+        $exactDays = (float) $nextTahapInfo['days_until_start'];
+        $countdownText = $exactDays < 1
+            ? 'kurang dari 1 hari'
+            : ((int) floor($exactDays)) . ' hari';
         $notifications[] = [
             'type' => 'info',
             'icon' => 'calendar',
             'title' => 'Tahap Baru Segera Dimulai',
-            'message' => "{$nextTahapInfo['nama_tahap']} akan dimulai dalam {$nextTahapInfo['days_until_start']} hari.",
+            'message' => "{$nextTahapInfo['nama_tahap']} akan dimulai dalam {$countdownText}.",
             'action' => ['text' => 'Lihat Jadwal', 'url' => route('penyusun.modul.index')]
         ];
     }

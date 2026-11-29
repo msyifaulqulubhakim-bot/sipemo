@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Lpm;
 use App\Http\Controllers\Controller;
 use App\Models\FinalDraft;
 use App\Services\NotificationService;
+use App\Services\PeriodeArchivingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -50,7 +51,7 @@ class FinalDraftController extends Controller
 
     public function show(FinalDraft $finalDraft)
     {
-        $finalDraft->load(['penyusunApplication', 'mataKuliah', 'lpmValidator']);
+        $finalDraft->load(['penyusunApplication.periode', 'mataKuliah', 'lpmValidator', 'reviews.reviewer', 'versions']);
         
         return view('lpm.final-draft.show', compact('finalDraft'));
     }
@@ -66,6 +67,16 @@ class FinalDraftController extends Controller
 
     public function validate(Request $request, FinalDraft $finalDraft)
     {
+        if ($finalDraft->isArchivedPeriode()) {
+            return redirect()->back()
+                ->with('error', 'Final Draft pada periode yang telah diarsipkan bersifat read-only dan tidak dapat divalidasi.');
+        }
+
+        if (!$finalDraft->isReadyForLpm()) {
+            return redirect()->back()
+                ->with('error', 'Final Draft belum memenuhi syarat persetujuan seluruh Reviewer.');
+        }
+
         $request->validate([
             'status' => 'required|in:approved,rejected',
             'catatan_lpm' => 'nullable|string|max:1000',
@@ -92,11 +103,20 @@ class FinalDraftController extends Controller
 
             // Kirim notifikasi email ke Penyusun hanya jika status berubah
             if ($oldStatus !== $request->status) {
-                $finalDraft->loadMissing(['penyusunApplication', 'mataKuliah']);
+                $finalDraft->loadMissing(['penyusunApplication.periode', 'mataKuliah']);
                 app(NotificationService::class)->sendFinalDraftLpmValidated(
                     $finalDraft,
                     $request->status,
                     $request->catatan_lpm
+                );
+            } else {
+                $finalDraft->loadMissing(['penyusunApplication.periode']);
+            }
+
+            if ($request->status === 'approved' && $finalDraft->penyusunApplication?->periode) {
+                app(PeriodeArchivingService::class)->tryAutoArchive(
+                    $finalDraft->penyusunApplication->periode,
+                    'lpm_final_draft_approved'
                 );
             }
 

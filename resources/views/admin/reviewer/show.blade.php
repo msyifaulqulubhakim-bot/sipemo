@@ -180,10 +180,14 @@
                                                     {{ in_array($mk->id, $assignedMkIds) ? 'checked' : '' }} />
                                                 <label for="mk_{{ $mk->id }}" class="ml-2 text-xs text-gray-700 leading-tight">
                                                     <strong>{{ $mk->nama_mata_kuliah }}</strong> (Smtr {{ $mk->semester }}, {{ $mk->sks }} SKS)
-                                                    @if($mk->reviewer && $mk->reviewer_id !== $user->id)
-                                                        <span class="block text-[10px] text-orange-600 font-medium mt-0.5">Reviewer lain: {{ $mk->reviewer->name }}</span>
-                                                    @elseif($mk->reviewer_id === $user->id)
-                                                        <span class="block text-[10px] text-green-600 font-medium mt-0.5">Sedang ditugaskan ke reviewer ini</span>
+                                                    @php
+                                                        $otherReviewers = $mk->reviewers->where('id', '!=', $user->id);
+                                                    @endphp
+                                                    @if(in_array($mk->id, $assignedMkIds))
+                                                        <span class="block text-[10px] text-green-600 font-medium mt-0.5">Ditugaskan ke reviewer ini</span>
+                                                    @endif
+                                                    @if($otherReviewers->isNotEmpty())
+                                                        <span class="block text-[10px] text-blue-600 font-medium mt-0.5">Reviewer lain ({{ $otherReviewers->count() }}): {{ $otherReviewers->pluck('name')->implode(', ') }}</span>
                                                     @endif
                                                 </label>
                                             </div>

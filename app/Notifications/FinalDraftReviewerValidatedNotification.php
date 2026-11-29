@@ -38,9 +38,11 @@ class FinalDraftReviewerValidatedNotification extends Notification implements Sh
             ?? 'Mata Kuliah Modul';
         $namaPenyusun = $this->finalDraft->penyusunApplication?->nama_penyusun ?? 'Penyusun';
 
-        $subject = $this->status === 'approved_by_reviewer'
-            ? '[SIPeMo] Final Draft Modul Disetujui oleh Reviewer'
-            : '[SIPeMo] Catatan Telaah Reviewer untuk Final Draft Modul';
+        $subject = match ($this->status) {
+            'approved_by_reviewer' => '[SIPeMo] Final Draft Modul Disetujui oleh Seluruh Reviewer',
+            'rejected_by_reviewer' => '[SIPeMo] Final Draft Modul Ditolak oleh Reviewer',
+            default => '[SIPeMo] Catatan Revisi Reviewer untuk Final Draft Modul',
+        };
 
         return (new MailMessage)
             ->subject($subject)

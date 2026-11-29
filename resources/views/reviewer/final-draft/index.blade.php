@@ -49,12 +49,11 @@
                         <div>
                             <label for="status" class="block text-sm font-medium text-gray-700 mb-1">Filter Status</label>
                             <select name="status" id="status" class="w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm">
-                                <option value="">Semua Status</option>
-                                <option value="pending_review" {{ request('status') == 'pending_review' ? 'selected' : '' }}>Menunggu Reviewer</option>
-                                <option value="approved_by_reviewer" {{ request('status') == 'approved_by_reviewer' ? 'selected' : '' }}>Lolos Reviewer</option>
-                                <option value="rejected_by_reviewer" {{ request('status') == 'rejected_by_reviewer' ? 'selected' : '' }}>Ditolak Reviewer</option>
-                                <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Disetujui LPM</option>
-                                <option value="rejected" {{ request('status') == 'rejected' ? 'selected' : '' }}>Ditolak LPM</option>
+                                <option value="">Semua Status Tugas</option>
+                                <option value="pending_review" {{ request('status') == 'pending_review' ? 'selected' : '' }}>Menunggu Review Saya</option>
+                                <option value="approved" {{ request('status') == 'approved' ? 'selected' : '' }}>Saya Setujui</option>
+                                <option value="revision" {{ request('status') == 'revision' ? 'selected' : '' }}>Saya Minta Revisi</option>
+                                <option value="rejected" {{ request('status') == 'rejected' ? 'selected' : '' }}>Saya Tolak</option>
                             </select>
                         </div>
 
@@ -99,6 +98,7 @@
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                         {{ $draft->judul_modul }}
+                                        <div class="text-xs text-gray-400">Versi {{ $draft->current_version ?? 1 }} &bull; Putaran {{ $draft->current_round ?? 1 }}</div>
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                         {{ $draft->mataKuliah->nama_mata_kuliah }}
@@ -108,16 +108,15 @@
                                         {{ $draft->uploaded_at->format('d M Y H:i') }}
                                     </td>
                                     <td class="px-6 py-4 whitespace-nowrap">
-                                        @if($draft->status === 'pending_review')
-                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Menunggu Reviewer</span>
-                                        @elseif($draft->status === 'approved_by_reviewer')
-                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">Lolos Reviewer</span>
-                                        @elseif($draft->status === 'rejected_by_reviewer')
-                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Ditolak Reviewer</span>
-                                        @elseif($draft->status === 'approved')
-                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Disetujui LPM</span>
-                                        @elseif($draft->status === 'rejected')
-                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Ditolak LPM</span>
+                                        @php $myTask = $draft->reviews->first(); @endphp
+                                        @if($myTask && $myTask->isPending())
+                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Menunggu Review Anda</span>
+                                        @elseif($myTask && $myTask->isApproved())
+                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Anda Setujui</span>
+                                        @elseif($myTask && $myTask->isRevisionRequested())
+                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">Anda Minta Revisi</span>
+                                        @elseif($myTask && $myTask->isRejected())
+                                            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Anda Tolak</span>
                                         @else
                                             <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800">{{ $draft->status }}</span>
                                         @endif

@@ -20,9 +20,21 @@
                     </div>
                     <div class="flex items-center space-x-4">
                         <!-- Status Badge -->
-                        @if($finalDraft->status === 'pending')
+                        @if($finalDraft->status === 'pending_review')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
-                                Menunggu Validasi
+                                Menunggu Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'revision_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800">
+                                Perlu Revisi Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'rejected_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
+                                Ditolak Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'approved_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                                Lolos Reviewer (Menunggu LPM)
                             </span>
                         @elseif($finalDraft->status === 'approved')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800">
@@ -30,7 +42,7 @@
                             </span>
                         @elseif($finalDraft->status === 'rejected')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800">
-                                Ditolak
+                                Ditolak LPM
                             </span>
                         @endif
 
@@ -80,6 +92,46 @@
 
             <!-- Right Column: Validation Status -->
             <div class="space-y-6">
+                <!-- Reviewer Progress & Official Result -->
+                @php $summary = $finalDraft->reviewProgressSummary(); @endphp
+                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                    <div class="p-6">
+                        <h4 class="text-lg font-medium text-gray-900 mb-3">Status Review (Versi {{ $finalDraft->current_version ?? 1 }}, Putaran {{ $finalDraft->current_round ?? 1 }})</h4>
+                        <p class="text-sm text-gray-600 mb-3">Progres: <strong>{{ $summary['completed'] }} / {{ $summary['total'] }}</strong> Reviewer telah menyelesaikan penilaian.</p>
+
+                        @if($finalDraft->status !== 'pending_review' && $finalDraft->catatan_reviewer)
+                            <div class="mt-3 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+                                <h5 class="text-sm font-medium text-blue-800 mb-1">Catatan Resmi Hasil Review</h5>
+                                <p class="text-xs text-blue-700 whitespace-pre-line">{{ $finalDraft->catatan_reviewer }}</p>
+                            </div>
+                        @endif
+
+                        @if(in_array($finalDraft->status, ['revision_by_reviewer', 'rejected_by_reviewer', 'rejected']) && !$finalDraft->isArchivedPeriode())
+                            <div class="mt-4">
+                                <a href="{{ route('penyusun.final-draft.create') }}" class="inline-flex items-center px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white text-sm font-medium rounded-md">
+                                    Unggah Dokumen Revisi
+                                </a>
+                            </div>
+                        @endif
+                    </div>
+                </div>
+
+                @if($finalDraft->versions->isNotEmpty())
+                    <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                        <div class="p-6">
+                            <h4 class="text-base font-medium text-gray-900 mb-3">Riwayat Versi Dokumen</h4>
+                            <div class="space-y-2">
+                                @foreach($finalDraft->versions as $ver)
+                                    <div class="flex items-center justify-between text-xs bg-gray-50 border border-gray-200 rounded p-2.5">
+                                        <span><strong>Versi {{ $ver->version_number }}</strong> &bull; {{ $ver->file_name }}</span>
+                                        <span class="text-gray-400">{{ $ver->uploaded_at?->format('d M Y H:i') }}</span>
+                                    </div>
+                                @endforeach
+                            </div>
+                        </div>
+                    </div>
+                @endif
+
                 <!-- LPM Validation -->
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
                     <div class="p-6">

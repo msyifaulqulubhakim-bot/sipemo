@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class MataKuliah extends Model
@@ -33,6 +34,13 @@ class MataKuliah extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewer_id');
+    }
+
+    public function reviewers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'mata_kuliah_reviewer', 'mata_kuliah_id', 'reviewer_id')
+            ->withPivot('assigned_by')
+            ->withTimestamps();
     }
 
     public function moduls(): HasMany

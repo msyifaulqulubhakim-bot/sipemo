@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ReviewerApplication;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -31,7 +32,23 @@ class UserController extends Controller
             'is_admin' => 'boolean',
             'is_penyusun' => 'boolean',
             'is_lpm' => 'boolean',
+            'is_reviewer' => 'boolean',
         ]);
+
+        $wantsReviewer = $request->boolean('is_reviewer');
+        if ($wantsReviewer) {
+            $hasApprovedReviewerApp = ReviewerApplication::where('email', $request->email)
+                ->where('status', 'approved')
+                ->exists();
+
+            if (!$hasApprovedReviewerApp) {
+                return redirect()->back()
+                    ->withErrors([
+                        'is_reviewer' => 'User belum memiliki pendaftaran Reviewer yang disetujui oleh Admin. Setujui pendaftaran Reviewer terlebih dahulu sebelum memberikan role Reviewer.',
+                    ])
+                    ->withInput();
+            }
+        }
 
         try {
             $user = User::create([
@@ -41,6 +58,7 @@ class UserController extends Controller
                 'is_admin' => $request->has('is_admin'),
                 'is_penyusun' => $request->has('is_penyusun'),
                 'is_lpm' => $request->has('is_lpm'),
+                'is_reviewer' => $wantsReviewer,
             ]);
 
             Log::info('User created by admin', [
@@ -65,7 +83,16 @@ class UserController extends Controller
 
     public function edit(User $user)
     {
-        return view('admin.user.edit', compact('user'));
+        $latestReviewerApplication = ReviewerApplication::where('email', $user->email)
+            ->orderByDesc('id')
+            ->first();
+        $hasApprovedReviewerApplication = $user->hasApprovedReviewerApplication();
+
+        return view('admin.user.edit', compact(
+            'user',
+            'hasApprovedReviewerApplication',
+            'latestReviewerApplication'
+        ));
     }
 
     public function update(Request $request, User $user)
@@ -77,15 +104,47 @@ class UserController extends Controller
             'is_admin' => 'boolean',
             'is_penyusun' => 'boolean',
             'is_lpm' => 'boolean',
+            'is_reviewer' => 'boolean',
         ]);
+
+        $wantsAdmin = $request->boolean('is_admin');
+        if ($user->is_admin && !$wantsAdmin) {
+            $otherAdminCount = User::where('is_admin', true)
+                ->where('id', '!=', $user->id)
+                ->count();
+
+            if ($otherAdminCount === 0) {
+                return redirect()->back()
+                    ->withErrors([
+                        'is_admin' => 'Tidak dapat menghapus role Admin dari akun Admin terakhir.',
+                    ])
+                    ->withInput();
+            }
+        }
+
+        $wantsReviewer = $request->boolean('is_reviewer');
+        if ($wantsReviewer) {
+            $hasApprovedReviewerApp = ReviewerApplication::where('email', $request->email)
+                ->where('status', 'approved')
+                ->exists();
+
+            if (!$hasApprovedReviewerApp) {
+                return redirect()->back()
+                    ->withErrors([
+                        'is_reviewer' => 'User belum memiliki pendaftaran Reviewer yang disetujui oleh Admin. Setujui pendaftaran Reviewer terlebih dahulu sebelum memberikan role Reviewer.',
+                    ])
+                    ->withInput();
+            }
+        }
 
         try {
             $updateData = [
                 'name' => $request->name,
                 'email' => $request->email,
-                'is_admin' => $request->has('is_admin'),
+                'is_admin' => $wantsAdmin,
                 'is_penyusun' => $request->has('is_penyusun'),
                 'is_lpm' => $request->has('is_lpm'),
+                'is_reviewer' => $wantsReviewer,
             ];
 
             if ($request->filled('password')) {
@@ -121,6 +180,11 @@ class UserController extends Controller
             if ($user->id === auth()->id()) {
                 return redirect()->back()
                     ->with('error', 'Anda tidak dapat menghapus akun sendiri.');
+            }
+
+            if ($user->is_admin && User::where('is_admin', true)->where('id', '!=', $user->id)->count() === 0) {
+                return redirect()->back()
+                    ->with('error', 'Tidak dapat menghapus akun Admin terakhir.');
             }
 
             $userName = $user->name;

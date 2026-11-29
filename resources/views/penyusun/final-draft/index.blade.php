@@ -44,7 +44,11 @@
                             <!-- Status Badge -->
                             @if($finalDraft->status === 'pending_review')
                                 <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 self-start">
-                                    Menunggu Reviewer
+                                    Menunggu Reviewer ({{ $finalDraft->reviewProgressSummary()['completed'] }}/{{ $finalDraft->reviewProgressSummary()['total'] }})
+                                </span>
+                            @elseif($finalDraft->status === 'revision_by_reviewer')
+                                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800 self-start">
+                                    Perlu Revisi Reviewer
                                 </span>
                             @elseif($finalDraft->status === 'rejected_by_reviewer')
                                 <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 self-start">
@@ -83,12 +87,12 @@
                                     </svg>
                                     Download
                                 </a>
-                                @if($finalDraft->status === 'rejected' || $finalDraft->status === 'rejected_by_reviewer')
+                                @if(in_array($finalDraft->status, ['rejected', 'rejected_by_reviewer', 'revision_by_reviewer']) && !$finalDraft->isArchivedPeriode())
                                     <a href="{{ route('penyusun.final-draft.create') }}" class="inline-flex items-center justify-center px-3 py-2 border border-transparent shadow-sm text-sm leading-4 font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">
                                         <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path>
                                         </svg>
-                                        Upload Ulang
+                                        {{ $finalDraft->status === 'revision_by_reviewer' ? 'Unggah Revisi' : 'Upload Ulang' }}
                                     </a>
                                 @endif
                             </div>
@@ -99,18 +103,25 @@
                     <div class="mt-4 sm:mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
                         <!-- Reviewer Validation -->
                         <div class="border rounded-lg p-3 sm:p-4">
-                            <h4 class="text-sm font-medium text-gray-900 mb-2">Validasi Reviewer</h4>
+                            <h4 class="text-sm font-medium text-gray-900 mb-2">Validasi Reviewer (Versi {{ $finalDraft->current_version ?? 1 }})</h4>
+                            @php $summary = $finalDraft->reviewProgressSummary(); @endphp
                             @if(in_array($finalDraft->status, ['approved_by_reviewer', 'approved', 'rejected']))
                                 <div class="flex items-center">
                                     <svg class="w-4 h-4 sm:w-5 sm:h-5 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                         <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
                                     </svg>
-                                    <span class="text-xs sm:text-sm text-green-700">Sudah divalidasi</span>
+                                    <span class="text-xs sm:text-sm text-green-700">Disetujui seluruh Reviewer ({{ $summary['approved'] }}/{{ $summary['total'] }})</span>
                                 </div>
-                                <p class="text-xs text-gray-500 mt-1">Oleh: {{ $finalDraft->reviewerValidator->name ?? 'Reviewer' }}</p>
                                 @if($finalDraft->reviewer_validated_at)
-                                    <p class="text-xs text-gray-500">{{ $finalDraft->reviewer_validated_at->format('d M Y H:i') }}</p>
+                                    <p class="text-xs text-gray-500 mt-1">{{ $finalDraft->reviewer_validated_at->format('d M Y H:i') }}</p>
                                 @endif
+                            @elseif($finalDraft->status === 'revision_by_reviewer')
+                                <div class="flex items-center">
+                                    <svg class="w-4 h-4 sm:w-5 sm:h-5 text-orange-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
+                                        <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"></path>
+                                    </svg>
+                                    <span class="text-xs sm:text-sm text-orange-700">Perlu Revisi ({{ $summary['revision'] }} Reviewer meminta revisi)</span>
+                                </div>
                             @elseif($finalDraft->status === 'rejected_by_reviewer')
                                 <div class="flex items-center">
                                     <svg class="w-4 h-4 sm:w-5 sm:h-5 text-red-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
@@ -118,16 +129,12 @@
                                     </svg>
                                     <span class="text-xs sm:text-sm text-red-700">Ditolak oleh Reviewer</span>
                                 </div>
-                                <p class="text-xs text-gray-500 mt-1">Oleh: {{ $finalDraft->reviewerValidator->name ?? 'Reviewer' }}</p>
-                                @if($finalDraft->reviewer_validated_at)
-                                    <p class="text-xs text-gray-500">{{ $finalDraft->reviewer_validated_at->format('d M Y H:i') }}</p>
-                                @endif
                             @else
                                 <div class="flex items-center">
                                     <svg class="w-4 h-4 sm:w-5 sm:h-5 text-yellow-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
                                         <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clip-rule="evenodd"></path>
                                     </svg>
-                                    <span class="text-xs sm:text-sm text-yellow-700">Menunggu validasi Reviewer</span>
+                                    <span class="text-xs sm:text-sm text-yellow-700">Menunggu Reviewer ({{ $summary['completed'] }}/{{ $summary['total'] }} selesai)</span>
                                 </div>
                             @endif
                         </div>

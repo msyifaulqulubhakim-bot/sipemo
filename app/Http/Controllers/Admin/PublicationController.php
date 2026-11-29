@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\PublicationModul;
 use App\Services\NotificationService;
+use App\Services\PeriodeArchivingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -143,11 +144,20 @@ class PublicationController extends Controller
 
             // Kirim notifikasi email ke Penyusun hanya jika status berubah
             if ($oldStatus !== $request->status) {
-                $publicationModul->loadMissing(['penyusunApplication']);
+                $publicationModul->loadMissing(['penyusunApplication.periode']);
                 app(NotificationService::class)->sendPublicationValidated(
                     $publicationModul,
                     $request->status,
                     $request->catatan_admin
+                );
+            } else {
+                $publicationModul->loadMissing(['penyusunApplication.periode']);
+            }
+
+            if ($request->status === 'approved' && $publicationModul->penyusunApplication?->periode) {
+                app(PeriodeArchivingService::class)->tryAutoArchive(
+                    $publicationModul->penyusunApplication->periode,
+                    'publication_approved'
                 );
             }
 

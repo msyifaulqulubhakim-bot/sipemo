@@ -187,10 +187,10 @@ class AppServiceProvider extends ServiceProvider
             }
 
             if ($user->is_reviewer) {
-                // Reviewer: jumlah final draft yang ditugaskan dan menunggu review
-                $reviewerMataKuliahIds = \App\Models\MataKuliah::where('reviewer_id', $user->id)->pluck('id')->toArray();
-                $reviewerPending = FinalDraft::whereIn('mata_kuliah_id', $reviewerMataKuliahIds)
-                    ->where('status', 'pending_review')
+                // Reviewer: jumlah tugas review final draft yang masih menunggu penilaiannya
+                $reviewerPending = \App\Models\FinalDraftReview::where('reviewer_id', $user->id)
+                    ->where('task_status', \App\Models\FinalDraftReview::TASK_PENDING)
+                    ->whereHas('finalDraft', fn ($q) => $q->where('status', 'pending_review'))
                     ->count();
 
                 $notificationItems[] = [

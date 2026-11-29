@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FinalDraft;
 use App\Models\PenyusunApplication;
 use App\Models\MataKuliah;
+use App\Services\FinalDraftReviewService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -39,7 +40,7 @@ class FinalDraftController extends Controller
 
         // Ambil final draft yang sudah diupload
         $finalDraft = FinalDraft::where('penyusun_application_id', $application->id)
-            ->with(['mataKuliah', 'lpmValidator'])
+            ->with(['mataKuliah', 'lpmValidator', 'reviews', 'versions', 'penyusunApplication.periode'])
             ->first();
 
         return view('penyusun.final-draft.index', compact('application', 'finalDraft'));
@@ -69,7 +70,12 @@ class FinalDraftController extends Controller
         // Cek apakah sudah ada final draft
         $existingFinalDraft = FinalDraft::where('penyusun_application_id', $application->id)->first();
         
-        if ($existingFinalDraft && !in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer'])) {
+        if ($existingFinalDraft && $existingFinalDraft->isArchivedPeriode()) {
+            return redirect()->route('penyusun.final-draft.index')
+                ->with('error', 'Final draft pada periode yang telah diarsipkan bersifat read-only.');
+        }
+
+        if ($existingFinalDraft && !in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer', 'revision_by_reviewer'], true)) {
             return redirect()->route('penyusun.final-draft.index')
                 ->with('error', 'Final draft sudah pernah diupload dan masih dalam proses validasi.');
         }
@@ -117,7 +123,18 @@ class FinalDraftController extends Controller
             // Cek apakah sudah ada final draft
             $existingFinalDraft = FinalDraft::where('penyusun_application_id', $application->id)->first();
             
-            if ($existingFinalDraft && !in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer'])) {
+            if ($existingFinalDraft && $existingFinalDraft->isArchivedPeriode()) {
+                if ($request->ajax()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Final draft pada periode yang telah diarsipkan bersifat read-only.'
+                    ], 403);
+                }
+                return redirect()->route('penyusun.final-draft.index')
+                    ->with('error', 'Final draft pada periode yang telah diarsipkan bersifat read-only.');
+            }
+
+            if ($existingFinalDraft && !in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer', 'revision_by_reviewer'], true)) {
                 if ($request->ajax()) {
                     return response()->json([
                         'success' => false,
@@ -239,46 +256,30 @@ class FinalDraftController extends Controller
                     ->with('error', 'Gagal mengupload file final draft. Silakan coba lagi.');
             }
 
-            // Buat atau update final draft
-            if ($existingFinalDraft && in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer'])) {
-                // Update final draft yang ditolak
-                $existingFinalDraft->update([
-                    'judul_modul' => $request->judul_modul,
-                    'deskripsi_modul' => $request->deskripsi_modul,
-                    'file_path' => $filePath,
-                    'file_name' => $fileName,
-                    'status' => 'pending_review',
-                    'uploaded_at' => now(),
-                    'catatan_reviewer' => null,
-                    'reviewer_validated_at' => null,
-                    'reviewer_validated_by' => null,
-                    'catatan_lpm' => null,
-                    'lpm_validated_at' => null,
-                    'lpm_validated_by' => null,
-                ]);
-                
-                $finalDraft = $existingFinalDraft;
-                
+            $reviewService = app(FinalDraftReviewService::class);
+            $isResubmit = $existingFinalDraft && in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer', 'revision_by_reviewer'], true);
+            $payload = [
+                'judul_modul' => $request->judul_modul,
+                'deskripsi_modul' => $request->deskripsi_modul,
+                'file_path' => $filePath,
+                'file_name' => $fileName,
+            ];
+
+            if ($isResubmit) {
+                $finalDraft = $reviewService->submitRevision($existingFinalDraft, $payload, $user);
+
                 Log::info('Final draft berhasil diupdate (resubmit)', [
                     'final_draft_id' => $finalDraft->id,
+                    'version' => $finalDraft->current_version,
+                    'round' => $finalDraft->current_round,
                     'file_name' => $fileName,
                     'file_path' => $filePath,
                     'penyusun' => $application->nama_penyusun
                 ]);
             } else {
-                // Buat final draft baru
-                $finalDraft = FinalDraft::create([
-                    'penyusun_application_id' => $application->id,
-                    'mata_kuliah_id' => $mataKuliah->id,
-                    'judul_modul' => $request->judul_modul,
-                    'deskripsi_modul' => $request->deskripsi_modul,
-                    'file_path' => $filePath,
-                    'file_name' => $fileName,
-                    'status' => 'pending_review',
-                    'uploaded_at' => now(),
-                ]);
-                
-                Log::info('Final draft berhasil dibuat', [
+                $finalDraft = $reviewService->createFinalDraftWithSnapshot($application, $mataKuliah, $payload, $user);
+
+                Log::info('Final draft berhasil dibuat dengan snapshot reviewer', [
                     'final_draft_id' => $finalDraft->id,
                     'file_name' => $fileName,
                     'file_path' => $filePath,
@@ -287,8 +288,8 @@ class FinalDraftController extends Controller
             }
 
             if ($request->ajax()) {
-                $message = $existingFinalDraft && in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer']) 
-                    ? 'Final draft berhasil diupload ulang dan sedang menunggu review.'
+                $message = $isResubmit
+                    ? 'Revisi final draft berhasil diupload dan diteruskan ke Reviewer terkait.'
                     : 'Final draft berhasil diupload dan sedang menunggu review.';
                     
                 return response()->json([
@@ -298,13 +299,24 @@ class FinalDraftController extends Controller
                 ]);
             }
 
-            $successMessage = $existingFinalDraft && in_array($existingFinalDraft->status, ['rejected', 'rejected_by_reviewer']) 
-                ? 'Final draft berhasil diupload ulang dengan nama file: ' . $fileName
+            $successMessage = $isResubmit
+                ? 'Revisi final draft berhasil diupload dengan nama file: ' . $fileName
                 : 'Final draft berhasil diupload dengan nama file: ' . $fileName;
 
             return redirect()->route('penyusun.final-draft.index')
                 ->with('success', $successMessage);
                 
+        } catch (\DomainException $e) {
+            if ($request->ajax()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $e->getMessage()
+                ], 422);
+            }
+
+            return redirect()->back()
+                ->with('error', $e->getMessage())
+                ->withInput();
         } catch (\Exception $e) {
             Log::error('Error upload final draft: ' . $e->getMessage(), [
                 'file' => $e->getFile(),
@@ -336,9 +348,20 @@ class FinalDraftController extends Controller
             abort(403, 'Anda tidak memiliki akses ke final draft ini.');
         }
 
-        $finalDraft->load(['mataKuliah', 'lpmValidator']);
+        $finalDraft->load([
+            'mataKuliah',
+            'lpmValidator',
+            'reviews',
+            'versions',
+            'penyusunApplication.periode',
+        ]);
 
-        return view('penyusun.final-draft.show', compact('finalDraft'));
+        // Penyusun hanya boleh melihat riwayat resmi putaran & unggah revisi (bukan catatan internal per-reviewer saat review berjalan)
+        $officialHistories = $finalDraft->reviewHistories()
+            ->whereIn('action', ['round_aggregated', 'revision_uploaded'])
+            ->get();
+
+        return view('penyusun.final-draft.show', compact('finalDraft', 'officialHistories'));
     }
 
     public function download(FinalDraft $finalDraft)

@@ -11,12 +11,15 @@ use App\Models\User;
 use App\Notifications\FinalDraftLpmValidatedNotification;
 use App\Notifications\FinalDraftReadyForLpmNotification;
 use App\Notifications\FinalDraftReviewerValidatedNotification;
+use App\Notifications\FinalDraftRevisionForReviewerNotification;
+use App\Notifications\FinalDraftSubmittedForReviewerNotification;
 use App\Notifications\ModulValidatedNotification;
 use App\Notifications\PenyusunApprovedNotification;
 use App\Notifications\PenyusunRejectedNotification;
 use App\Notifications\PublicationValidatedNotification;
 use App\Notifications\ReviewerApprovedNotification;
 use App\Notifications\ReviewerRejectedNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
@@ -120,6 +123,52 @@ class NotificationService
             Log::info("ModulValidatedNotification ({$status}) diantrekan untuk {$email}");
         } catch (\Throwable $e) {
             Log::error("Gagal mengirim ModulValidatedNotification: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi email ke seluruh Reviewer dalam snapshot saat Final Draft baru diajukan.
+     */
+    public function sendFinalDraftSubmittedToReviewers(FinalDraft $finalDraft, Collection $reviewers): void
+    {
+        $recipients = $reviewers
+            ->filter(fn ($user) => $user && !empty($user->email))
+            ->unique('id')
+            ->values();
+
+        if ($recipients->isEmpty()) {
+            Log::warning("FinalDraftSubmittedForReviewerNotification dilewati: tidak ada reviewer dengan email valid untuk final draft ID {$finalDraft->id}");
+            return;
+        }
+
+        try {
+            Notification::send($recipients, new FinalDraftSubmittedForReviewerNotification($finalDraft));
+            Log::info("FinalDraftSubmittedForReviewerNotification diantrekan untuk {$recipients->count()} reviewer.");
+        } catch (\Throwable $e) {
+            Log::error("Gagal mengirim FinalDraftSubmittedForReviewerNotification: " . $e->getMessage());
+        }
+    }
+
+    /**
+     * Kirim notifikasi email hanya kepada Reviewer yang wajib melakukan review ulang setelah revisi diunggah.
+     */
+    public function sendFinalDraftRevisionToReviewers(FinalDraft $finalDraft, Collection $reviewers): void
+    {
+        $recipients = $reviewers
+            ->filter(fn ($user) => $user && !empty($user->email))
+            ->unique('id')
+            ->values();
+
+        if ($recipients->isEmpty()) {
+            Log::warning("FinalDraftRevisionForReviewerNotification dilewati: tidak ada target reviewer dengan email valid untuk final draft ID {$finalDraft->id}");
+            return;
+        }
+
+        try {
+            Notification::send($recipients, new FinalDraftRevisionForReviewerNotification($finalDraft));
+            Log::info("FinalDraftRevisionForReviewerNotification diantrekan untuk {$recipients->count()} reviewer.");
+        } catch (\Throwable $e) {
+            Log::error("Gagal mengirim FinalDraftRevisionForReviewerNotification: " . $e->getMessage());
         }
     }
 

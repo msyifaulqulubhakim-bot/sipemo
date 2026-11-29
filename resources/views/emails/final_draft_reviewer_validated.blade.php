@@ -4,13 +4,18 @@
     <div class="greeting">Halo, {{ $namaPenyusun }}</div>
 
     @if($status === 'approved_by_reviewer')
-        <p>Kabar gembira! Dokumen <strong>Final Draft Modul</strong> yang Anda ajukan telah selesai ditelaah dan <strong>disetujui</strong> oleh Reviewer.</p>
+        <p>Kabar gembira! Dokumen <strong>Final Draft Modul</strong> yang Anda ajukan telah selesai ditelaah dan <strong>disetujui oleh seluruh Reviewer</strong>.</p>
         <div style="text-align: center;">
             <span class="badge badge-success">Disetujui Reviewer &bull; Diteruskan ke LPM</span>
         </div>
         <p>Final Draft Anda saat ini telah diteruskan secara otomatis ke tim Lembaga Penjaminan Mutu (LPM) untuk tahap validasi akhir.</p>
+    @elseif($status === 'rejected_by_reviewer')
+        <p>Dokumen <strong>Final Draft Modul</strong> yang Anda ajukan telah selesai ditelaah oleh seluruh Reviewer dan dinyatakan <strong>ditolak</strong>.</p>
+        <div style="text-align: center;">
+            <span class="badge badge-danger">Ditolak Reviewer</span>
+        </div>
     @else
-        <p>Dokumen <strong>Final Draft Modul</strong> yang Anda ajukan telah ditelaah oleh Reviewer dan <strong>memerlukan perbaikan (revisi)</strong> sebelum dapat diteruskan ke LPM.</p>
+        <p>Dokumen <strong>Final Draft Modul</strong> yang Anda ajukan telah selesai ditelaah oleh seluruh Reviewer dan <strong>memerlukan perbaikan (revisi)</strong> sebelum dapat diteruskan ke LPM.</p>
         <div style="text-align: center;">
             <span class="badge badge-danger">Perlu Revisi Reviewer</span>
         </div>

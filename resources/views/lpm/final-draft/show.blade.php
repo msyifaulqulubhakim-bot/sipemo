@@ -95,12 +95,18 @@
                             @endif
                         </div>
                         <div class="text-sm text-gray-600 space-y-1">
-                            <p><strong>Reviewer:</strong> {{ $finalDraft->reviewerValidator->name ?? 'Reviewer' }}</p>
+                            @if($finalDraft->reviews->isNotEmpty())
+                                <p><strong>Reviewer Snapshot ({{ $finalDraft->reviews->count() }}):</strong>
+                                    {{ $finalDraft->reviews->map(fn ($r) => $r->reviewer?->name)->filter()->implode(', ') }}
+                                </p>
+                            @else
+                                <p><strong>Reviewer:</strong> {{ $finalDraft->reviewerValidator->name ?? 'Reviewer' }}</p>
+                            @endif
                             @if($finalDraft->reviewer_validated_at)
                                 <p><strong>Tanggal Review:</strong> {{ $finalDraft->reviewer_validated_at->format('d M Y H:i') }}</p>
                             @endif
                             @if($finalDraft->catatan_reviewer)
-                                <div class="mt-2 p-3 bg-blue-50 border border-blue-200 rounded text-blue-800 text-xs italic">
+                                <div class="mt-2 p-3 bg-blue-50 border border-blue-200 rounded text-blue-800 text-xs italic whitespace-pre-line">
                                     "{{ $finalDraft->catatan_reviewer }}"
                                 </div>
                             @endif
@@ -161,6 +167,14 @@
                                     <p class="text-sm text-purple-700 break-words">{{ $finalDraft->catatan_lpm }}</p>
                                 </div>
                             @endif
+                        @elseif(!$finalDraft->isReadyForLpm())
+                            <div class="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-xs text-yellow-800">
+                                Final Draft belum dapat divalidasi oleh LPM karena belum disetujui oleh seluruh Reviewer.
+                            </div>
+                        @elseif($finalDraft->isArchivedPeriode())
+                            <div class="p-3 bg-gray-100 border border-gray-300 rounded-lg text-xs text-gray-700">
+                                Final Draft pada periode arsip bersifat read-only dan tidak dapat divalidasi.
+                            </div>
                         @else
                             <form action="{{ route('lpm.final-draft.validate', $finalDraft) }}" method="POST">
                                 @csrf

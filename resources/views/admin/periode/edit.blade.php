@@ -136,9 +136,9 @@
 
                     {{-- Actions --}}
                     <div class="flex items-center justify-end space-x-3 pt-4 border-t">
-                        <a href="{{ route('admin.periode.show', $periode) }}"
+                        <a href="{{ route('admin.periode.index') }}"
                            class="px-4 py-2 border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
-                            Batal
+                            Kembali
                         </a>
                         <button type="submit"
                                 class="px-5 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-md shadow-sm transition">

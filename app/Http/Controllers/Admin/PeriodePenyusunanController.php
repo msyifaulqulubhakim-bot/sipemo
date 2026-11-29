@@ -7,6 +7,7 @@ use App\Models\PeriodePenyusunan;
 use App\Models\PeriodeHistory;
 use App\Models\TahapPenyusunan;
 use App\Models\PenyusunApplication;
+use App\Services\PeriodeArchivingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Auth;
@@ -249,7 +250,7 @@ class PeriodePenyusunanController extends Controller
             ]);
         });
 
-        return redirect()->route('admin.periode.show', $periode)
+        return redirect()->route('admin.periode.index')
             ->with('success', 'Data periode penyusunan berhasil diperbarui.');
     }
 
@@ -367,11 +368,13 @@ class PeriodePenyusunanController extends Controller
             'total_publications' => $totalPublications,
         ];
 
-        return view('admin.periode.show', compact('periode', 'stats'));
+        $archiveEligibility = app(PeriodeArchivingService::class)->evaluateEligibility($periode);
+
+        return view('admin.periode.show', compact('periode', 'stats', 'archiveEligibility'));
     }
 
     /**
-     * Mengaktifkan satu tahap pada periode aktif (menjamin maksimal 1 tahap aktif secara atomik).
+     * Mengaktifkan satu tahap pada periode aktif (mengizinkan minimal 1 hingga maksimal 4 tahap aktif bersamaan).
      */
     public function activateTahap(Request $request, PeriodePenyusunan $periode, TahapPenyusunan $tahap)
     {
@@ -400,16 +403,15 @@ class PeriodePenyusunanController extends Controller
                 return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Aktif."];
             }
 
-            $otherActive = TahapPenyusunan::where('periode_id', $lockedPeriode->id)
+            $activeCount = TahapPenyusunan::where('periode_id', $lockedPeriode->id)
                 ->where('status', TahapPenyusunan::STATUS_ACTIVE)
-                ->where('id', '!=', $lockedTahap->id)
                 ->lockForUpdate()
-                ->first();
+                ->count();
 
-            if ($otherActive) {
+            if ($activeCount >= 4) {
                 return [
                     'ok' => false,
-                    'message' => "Tidak dapat mengaktifkan {$lockedTahap->nama_tahap} karena {$otherActive->nama_tahap} masih aktif. Nonaktifkan atau selesaikan tahap yang sedang berjalan terlebih dahulu.",
+                    'message' => 'Maksimal empat tahap dapat berstatus Aktif secara bersamaan.',
                 ];
             }
 
@@ -430,6 +432,7 @@ class PeriodePenyusunanController extends Controller
                 'user_id' => Auth::id(),
                 'aksi' => 'tahap_activate',
                 'alasan' => $alasan,
+                'created_at' => now(),
             ]);
 
             return ['ok' => true, 'message' => "{$lockedTahap->nama_tahap} berhasil diaktifkan."];
@@ -441,7 +444,7 @@ class PeriodePenyusunanController extends Controller
     }
 
     /**
-     * Menonaktifkan sementara tahap yang sedang aktif.
+     * Menonaktifkan sementara tahap yang sedang aktif (menjaga minimal 1 tahap tetap Aktif).
      */
     public function deactivateTahap(Request $request, PeriodePenyusunan $periode, TahapPenyusunan $tahap)
     {
@@ -470,6 +473,18 @@ class PeriodePenyusunanController extends Controller
                 return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Nonaktif Sementara."];
             }
 
+            $activeCount = TahapPenyusunan::where('periode_id', $lockedPeriode->id)
+                ->where('status', TahapPenyusunan::STATUS_ACTIVE)
+                ->lockForUpdate()
+                ->count();
+
+            if ($activeCount <= 1) {
+                return [
+                    'ok' => false,
+                    'message' => "Tidak dapat menonaktifkan {$lockedTahap->nama_tahap}. Minimal satu tahap dalam periode harus tetap berstatus Aktif.",
+                ];
+            }
+
             $lockedTahap->update([
                 'status' => TahapPenyusunan::STATUS_INACTIVE,
                 'deactivated_at' => now(),
@@ -485,6 +500,7 @@ class PeriodePenyusunanController extends Controller
                 'user_id' => Auth::id(),
                 'aksi' => 'tahap_deactivate',
                 'alasan' => $alasan,
+                'created_at' => now(),
             ]);
 
             return ['ok' => true, 'message' => "{$lockedTahap->nama_tahap} berhasil dinonaktifkan sementara. Progres dan berkas Penyusun tetap tersimpan."];
@@ -577,13 +593,61 @@ class PeriodePenyusunanController extends Controller
                 'user_id' => Auth::id(),
                 'aksi' => 'tahap_complete',
                 'alasan' => $alasan,
+                'created_at' => now(),
             ]);
 
             return ['ok' => true, 'message' => "{$lockedTahap->nama_tahap} berhasil ditandai Selesai dan dikunci."];
         });
 
+        if ($result['ok']) {
+            $autoArchive = app(PeriodeArchivingService::class)->tryAutoArchive($periode->fresh(), 'complete_tahap');
+            if ($autoArchive['archived']) {
+                $result['message'] .= ' Seluruh 4 tahap dan kewajiban Penyusun telah selesai, sehingga periode otomatis diarsipkan.';
+            }
+        }
+
         return redirect()
             ->route('admin.periode.show', $periode)
             ->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * Mengarsipkan periode penyusunan secara manual oleh Admin dengan konfirmasi dan alasan wajib.
+     */
+    public function archive(Request $request, PeriodePenyusunan $periode)
+    {
+        if ($periode->isArchived()) {
+            return redirect()
+                ->route('admin.periode.show', $periode)
+                ->with('error', 'Periode ini sudah berstatus arsip.');
+        }
+
+        $validated = $request->validate([
+            'alasan' => 'required|string|min:5|max:1000',
+        ], [
+            'alasan.required' => 'Alasan pengarsipan manual wajib diisi.',
+            'alasan.min' => 'Alasan pengarsipan manual minimal 5 karakter.',
+        ]);
+
+        try {
+            $result = app(PeriodeArchivingService::class)->manualArchive(
+                $periode,
+                Auth::user(),
+                $validated['alasan']
+            );
+
+            $message = "Periode '{$periode->nama_periode}' berhasil diarsipkan secara manual.";
+            if ($result['had_pending_obligations']) {
+                $message .= ' Catatan: Pengarsipan dilakukan saat masih terdapat tahap atau kewajiban Penyusun yang tertunda.';
+            }
+
+            return redirect()
+                ->route('admin.periode.show', $periode)
+                ->with('success', $message);
+        } catch (\DomainException $e) {
+            return redirect()
+                ->route('admin.periode.show', $periode)
+                ->with('error', $e->getMessage());
+        }
     }
 }

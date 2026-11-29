@@ -61,7 +61,10 @@ class TahapPenyusunan extends Model
         return $this->hasMany(Modul::class, 'tahap_id');
     }
 
-    public function finalDrafts(): HasManyThrough
+    /**
+     * @return HasManyThrough
+     */
+    public function finalDrafts()
     {
         return $this->hasManyThrough(FinalDraft::class, Modul::class, 'tahap_id', 'penyusun_application_id', 'id', 'penyusun_application_id');
     }
@@ -165,6 +168,8 @@ class TahapPenyusunan extends Model
         } elseif ($this->tahap == 2) {
             return 4;
         } elseif ($this->tahap == 3) {
+            return 5;
+        } elseif ($this->tahap == 4) {
             return 6;
         } else {
             return ($this->tahap - 3) + 6;

@@ -115,7 +115,38 @@
                                     <span class="text-gray-500">(Validasi final draft)</span>
                                 </span>
                             </label>
+                            <div>
+                                <label class="flex items-center {{ !$hasApprovedReviewerApplication ? 'opacity-60 cursor-not-allowed' : '' }}">
+                                    <input type="checkbox"
+                                           name="is_reviewer"
+                                           value="1"
+                                           {{ old('is_reviewer', $user->is_reviewer) ? 'checked' : '' }}
+                                           {{ !$hasApprovedReviewerApplication ? 'disabled' : '' }}
+                                           class="focus:ring-indigo-500 h-4 w-4 text-indigo-600 border-gray-300 rounded disabled:bg-gray-100">
+                                    <span class="ml-2 text-sm text-gray-700">
+                                        Reviewer
+                                        <span class="text-gray-500">(Review final draft modul)</span>
+                                    </span>
+                                </label>
+                                @if(!$hasApprovedReviewerApplication)
+                                    <p class="mt-1 ml-6 text-xs text-amber-700">
+                                        @if($latestReviewerApplication && $latestReviewerApplication->status === 'pending')
+                                            Role Reviewer tidak dapat diaktifkan karena pendaftaran Reviewer user ini masih menunggu persetujuan Admin.
+                                        @elseif($latestReviewerApplication && $latestReviewerApplication->status === 'rejected')
+                                            Role Reviewer tidak dapat diaktifkan karena pendaftaran Reviewer user ini berstatus ditolak.
+                                        @else
+                                            Role Reviewer hanya dapat diberikan kepada user yang memiliki pendaftaran Reviewer yang telah disetujui Admin.
+                                        @endif
+                                    </p>
+                                @endif
+                            </div>
                         </div>
+                        @error('is_admin')
+                            <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                        @error('is_reviewer')
+                            <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
                         <p class="mt-2 text-sm text-gray-500">Pilih minimal satu role untuk user ini.</p>
                     </div>
 

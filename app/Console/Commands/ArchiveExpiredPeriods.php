@@ -2,11 +2,10 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
 use App\Models\PeriodePenyusunan;
-use App\Models\PeriodeHistory;
+use App\Services\PeriodeArchivingService;
 use Carbon\Carbon;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 class ArchiveExpiredPeriods extends Command
@@ -23,47 +22,65 @@ class ArchiveExpiredPeriods extends Command
      *
      * @var string
      */
-    protected $description = 'Mengarsipkan periode penyusunan aktif yang telah melewati tanggal selesai secara otomatis';
+    protected $description = 'Mengevaluasi dan mengarsipkan periode penyusunan aktif yang memenuhi seluruh syarat kelayakan pengarsipan otomatis';
 
     /**
      * Execute the console command.
      */
-    public function handle(): int
+    public function handle(PeriodeArchivingService $archivingService): int
     {
         $timezone = 'Asia/Jakarta';
         $now = Carbon::now($timezone);
         $today = $now->toDateString();
         $isDryRun = (bool) $this->option('dry-run');
 
-        $this->info("=== Pengarsipan Periode Kedaluwarsa SIPeMo ===");
+        $this->info("=== Evaluasi Pengarsipan Otomatis Periode SIPeMo ===");
         $this->line("Waktu Eksekusi: " . $now->format('d/m/Y H:i:s') . " ({$timezone})");
 
         if ($isDryRun) {
             $this->warn("[DRY-RUN MODE] Tidak ada perubahan yang akan disimpan ke database.");
         }
 
-        // Ambil periode aktif yang memiliki tanggal_selesai dan tanggal_selesai < hari ini
-        $expiredPeriods = PeriodePenyusunan::query()
+        // Ambil seluruh periode aktif untuk dievaluasi kelayakannya melalui service terpusat
+        $activePeriods = PeriodePenyusunan::query()
             ->where('status', 'active')
-            ->whereNotNull('tanggal_selesai')
-            ->whereDate('tanggal_selesai', '<', $today)
             ->get();
 
-        if ($expiredPeriods->isEmpty()) {
-            $this->info("Tidak ditemukan periode aktif yang melewati batas tanggal selesai ({$today}).");
+        if ($activePeriods->isEmpty()) {
+            $this->info("Tidak ditemukan periode berstatus aktif ({$today}).");
             return Command::SUCCESS;
         }
 
-        $this->line("Ditemukan " . $expiredPeriods->count() . " periode yang memenuhi kriteria pengarsipan.");
+        $this->line("Mengevaluasi " . $activePeriods->count() . " periode aktif.");
 
         $tableData = [];
         $archivedCount = 0;
+        $skippedCount = 0;
         $failedCount = 0;
 
-        foreach ($expiredPeriods as $periode) {
+        foreach ($activePeriods as $periode) {
             $tanggalSelesaiFormatted = $periode->tanggal_selesai
                 ? $periode->tanggal_selesai->format('d/m/Y')
                 : '-';
+
+            $evaluation = $archivingService->evaluateEligibility($periode);
+
+            if (!$evaluation['eligible']) {
+                $skippedCount++;
+                $reasonText = implode(' | ', $evaluation['reasons']);
+                $tableData[] = [
+                    $periode->id,
+                    $periode->nama_periode,
+                    $periode->status,
+                    $tanggalSelesaiFormatted,
+                    'Tetap Aktif: ' . $reasonText,
+                ];
+
+                Log::info("SIPeMo Scheduler Archive Check: Periode '{$periode->nama_periode}' (ID: {$periode->id}) belum layak diarsipkan.", [
+                    'reasons' => $evaluation['reasons'],
+                ]);
+                continue;
+            }
 
             if ($isDryRun) {
                 $tableData[] = [
@@ -71,55 +88,34 @@ class ArchiveExpiredPeriods extends Command
                     $periode->nama_periode,
                     $periode->status,
                     $tanggalSelesaiFormatted,
-                    '[DRY-RUN] Akan diarsipkan',
+                    '[DRY-RUN] Layak Diarsipkan',
                 ];
                 $archivedCount++;
                 continue;
             }
 
             try {
-                DB::transaction(function () use ($periode, $now, &$archivedCount) {
-                    // Lock record baris untuk mencegah race condition / proses bersamaan
-                    $lockedPeriode = PeriodePenyusunan::where('id', $periode->id)
-                        ->lockForUpdate()
-                        ->first();
+                $result = $archivingService->tryAutoArchive($periode, 'scheduler_archive_expired');
 
-                    if (!$lockedPeriode || $lockedPeriode->status !== 'active') {
-                        return;
-                    }
-
-                    // Ubah status dan catat timestamp pengarsipan
-                    $lockedPeriode->status = 'archived';
-                    $lockedPeriode->archived_at = $now;
-                    $lockedPeriode->save();
-
-                    // Cek apakah riwayat pengarsipan sudah pernah dicatat sebelumnya (mencegah duplikasi riwayat)
-                    $historyExists = PeriodeHistory::where('periode_id', $lockedPeriode->id)
-                        ->where('aksi', 'archive')
-                        ->exists();
-
-                    if (!$historyExists) {
-                        PeriodeHistory::create([
-                            'periode_id' => $lockedPeriode->id,
-                            'user_id' => null, // null menandakan aksi otomatis sistem
-                            'aksi' => 'archive',
-                            'alasan' => "Pengarsipan otomatis oleh sistem: periode telah melewati batas tanggal selesai ({$lockedPeriode->tanggal_selesai->format('d/m/Y')}).",
-                            'created_at' => $now,
-                        ]);
-                    }
-
+                if ($result['archived']) {
                     $archivedCount++;
-                });
-
-                $tableData[] = [
-                    $periode->id,
-                    $periode->nama_periode,
-                    'archived',
-                    $tanggalSelesaiFormatted,
-                    'Berhasil Diarsipkan',
-                ];
-
-                Log::info("SIPeMo Auto-Archive: Periode '{$periode->nama_periode}' (ID: {$periode->id}) berhasil diarsipkan secara otomatis.");
+                    $tableData[] = [
+                        $periode->id,
+                        $periode->nama_periode,
+                        'archived',
+                        $tanggalSelesaiFormatted,
+                        'Berhasil Diarsipkan Otomatis',
+                    ];
+                } else {
+                    $skippedCount++;
+                    $tableData[] = [
+                        $periode->id,
+                        $periode->nama_periode,
+                        $periode->status,
+                        $tanggalSelesaiFormatted,
+                        'Dilewati: ' . implode(' | ', $result['reasons']),
+                    ];
+                }
             } catch (\Throwable $e) {
                 $failedCount++;
                 $tableData[] = [
@@ -141,12 +137,11 @@ class ArchiveExpiredPeriods extends Command
         );
 
         if ($isDryRun) {
-            $this->info("Simulasi selesai. {$archivedCount} periode siap diarsipkan.");
+            $this->info("Simulasi selesai. Layak arsip: {$archivedCount}, Belum layak: {$skippedCount}.");
         } else {
-            $this->info("Pengarsipan selesai. Berhasil: {$archivedCount}, Gagal: {$failedCount}.");
+            $this->info("Evaluasi selesai. Diarsipkan: {$archivedCount}, Tetap aktif (belum layak): {$skippedCount}, Gagal: {$failedCount}.");
         }
 
         return $failedCount > 0 ? Command::FAILURE : Command::SUCCESS;
     }
 }
-

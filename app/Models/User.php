@@ -6,6 +6,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class User extends Authenticatable
@@ -85,6 +86,35 @@ class User extends Authenticatable
     public function reviewerMataKuliahs(): HasMany
     {
         return $this->hasMany(MataKuliah::class, 'reviewer_id');
+    }
+
+    public function assignedMataKuliahs(): BelongsToMany
+    {
+        return $this->belongsToMany(MataKuliah::class, 'mata_kuliah_reviewer', 'reviewer_id', 'mata_kuliah_id')
+            ->withPivot('assigned_by')
+            ->withTimestamps();
+    }
+
+    public function finalDraftReviews(): HasMany
+    {
+        return $this->hasMany(FinalDraftReview::class, 'reviewer_id');
+    }
+
+    public function isActiveReviewer(): bool
+    {
+        return (bool) $this->is_reviewer;
+    }
+
+    public function reviewerApplications(): HasMany
+    {
+        return $this->hasMany(ReviewerApplication::class, 'email', 'email');
+    }
+
+    public function hasApprovedReviewerApplication(): bool
+    {
+        return $this->reviewerApplications()
+            ->where('status', 'approved')
+            ->exists();
     }
 
     public function validatedFinalDrafts(): HasMany

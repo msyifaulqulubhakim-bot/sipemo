@@ -20,9 +20,21 @@
                     </div>
                     <div class="flex flex-col sm:flex-row sm:items-center space-y-3 sm:space-y-0 sm:space-x-4">
                         <!-- Status Badge -->
-                        @if($finalDraft->status === 'pending')
+                        @if($finalDraft->status === 'pending_review')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800 self-start">
-                                Menunggu Validasi
+                                Menunggu Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'revision_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-orange-100 text-orange-800 self-start">
+                                Perlu Revisi Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'rejected_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 self-start">
+                                Ditolak Reviewer
+                            </span>
+                        @elseif($finalDraft->status === 'approved_by_reviewer')
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 self-start">
+                                Lolos Reviewer (Menunggu LPM)
                             </span>
                         @elseif($finalDraft->status === 'approved')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 self-start">
@@ -30,7 +42,11 @@
                             </span>
                         @elseif($finalDraft->status === 'rejected')
                             <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 self-start">
-                                Ditolak
+                                Ditolak LPM
+                            </span>
+                        @else
+                            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800 self-start">
+                                {{ $finalDraft->status }}
                             </span>
                         @endif
 
@@ -63,11 +79,15 @@
                 <!-- File Information -->
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
                     <div class="p-4 sm:p-6">
-                        <h4 class="text-lg font-medium text-gray-900 mb-3">Informasi File</h4>
+                        <h4 class="text-lg font-medium text-gray-900 mb-3">Informasi File & Versi Dokumen</h4>
                         <dl class="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2">
                             <div>
-                                <dt class="text-sm font-medium text-gray-500">Nama File</dt>
+                                <dt class="text-sm font-medium text-gray-500">Nama File Terbaru</dt>
                                 <dd class="mt-1 text-sm text-gray-900">{{ $finalDraft->file_name }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-sm font-medium text-gray-500">Versi / Putaran Review</dt>
+                                <dd class="mt-1 text-sm text-gray-900">Versi {{ $finalDraft->current_version ?? 1 }} (Putaran {{ $finalDraft->current_round ?? 1 }})</dd>
                             </div>
                             <div>
                                 <dt class="text-sm font-medium text-gray-500">Tanggal Upload</dt>
@@ -84,6 +104,114 @@
                         </dl>
                     </div>
                 </div>
+
+                <!-- Monitoring Snapshot & Hasil Individual Reviewer -->
+                @php $reviewSummary = $finalDraft->reviewProgressSummary(); @endphp
+                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                    <div class="p-4 sm:p-6">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-2">
+                            <div>
+                                <h4 class="text-lg font-medium text-gray-900">Progres Review Snapshot ({{ $reviewSummary['completed'] }}/{{ $reviewSummary['total'] }} Selesai)</h4>
+                                <p class="text-xs text-gray-500">Daftar Reviewer terkunci saat Final Draft diajukan. Penilaian dihitung dengan mekanisme Wait-All.</p>
+                            </div>
+                            @if($reviewSummary['pending'] > 0)
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">
+                                    {{ $reviewSummary['pending'] }} Menunggu
+                                </span>
+                            @endif
+                        </div>
+
+                        <div class="space-y-3">
+                            @forelse($finalDraft->reviews as $revTask)
+                                <div class="border border-gray-200 rounded-lg p-3 sm:p-4 bg-gray-50">
+                                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                                        <div>
+                                            <div class="text-sm font-semibold text-gray-900">
+                                                {{ $revTask->reviewer->name ?? 'Reviewer #' . $revTask->reviewer_id }}
+                                                @if($revTask->reviewer && !$revTask->reviewer->is_reviewer)
+                                                    <span class="ml-1 inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-gray-200 text-gray-700">Akun Nonaktif</span>
+                                                @endif
+                                            </div>
+                                            <div class="text-xs text-gray-500">
+                                                Putaran {{ $revTask->round }} &bull; Versi {{ $revTask->document_version }}
+                                                @if($revTask->reviewed_at)
+                                                    &bull; Dinilai {{ $revTask->reviewed_at->format('d M Y H:i') }}
+                                                @endif
+                                            </div>
+                                        </div>
+                                        <div>
+                                            @if($revTask->isPending())
+                                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Menunggu Review</span>
+                                            @elseif($revTask->isApproved())
+                                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Disetujui</span>
+                                            @elseif($revTask->isRevisionRequested())
+                                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">Perlu Revisi</span>
+                                            @elseif($revTask->isRejected())
+                                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Ditolak</span>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    @if($revTask->catatan)
+                                        <div class="mt-2 pt-2 border-t border-gray-200 text-xs text-gray-700">
+                                            <span class="font-semibold">Catatan:</span> {{ $revTask->catatan }}
+                                        </div>
+                                    @endif
+                                </div>
+                            @empty
+                                <p class="text-sm text-gray-500 italic">Belum ada data snapshot reviewer.</p>
+                            @endforelse
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Riwayat Versi Dokumen & Audit Review -->
+                @if($finalDraft->versions->isNotEmpty() || $finalDraft->reviewHistories->isNotEmpty())
+                    <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                        <div class="p-4 sm:p-6 space-y-6">
+                            @if($finalDraft->versions->isNotEmpty())
+                                <div>
+                                    <h4 class="text-base font-medium text-gray-900 mb-3">Riwayat Versi Dokumen</h4>
+                                    <div class="space-y-2">
+                                        @foreach($finalDraft->versions as $ver)
+                                            <div class="flex items-center justify-between text-xs bg-gray-50 border border-gray-200 rounded p-2.5">
+                                                <div>
+                                                    <span class="font-semibold text-gray-900">Versi {{ $ver->version_number }}</span>
+                                                    <span class="text-gray-500 ml-2">{{ $ver->file_name }}</span>
+                                                </div>
+                                                <span class="text-gray-400">{{ $ver->uploaded_at?->format('d M Y H:i') }}</span>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
+
+                            @if($finalDraft->reviewHistories->isNotEmpty())
+                                <div>
+                                    <h4 class="text-base font-medium text-gray-900 mb-3">Riwayat Proses Review</h4>
+                                    <div class="space-y-2 max-h-72 overflow-y-auto">
+                                        @foreach($finalDraft->reviewHistories as $hist)
+                                            <div class="text-xs border-l-2 border-blue-400 pl-3 py-1 bg-gray-50 rounded-r">
+                                                <div class="flex justify-between text-gray-700">
+                                                    <span class="font-semibold">{{ strtoupper(str_replace('_', ' ', $hist->action)) }} (Putaran {{ $hist->round }}, v{{ $hist->document_version }})</span>
+                                                    <span class="text-gray-400">{{ $hist->created_at?->format('d M Y H:i') }}</span>
+                                                </div>
+                                                @if($hist->reviewer)
+                                                    <div class="text-gray-600">Reviewer: {{ $hist->reviewer->name }}</div>
+                                                @endif
+                                                @if($hist->decision)
+                                                    <div class="text-gray-600">Keputusan: {{ $hist->decision }}</div>
+                                                @endif
+                                                @if($hist->catatan)
+                                                    <div class="text-gray-700 italic mt-0.5">"{{ $hist->catatan }}"</div>
+                                                @endif
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                @endif
             </div>
 
             <!-- Right Column: Monitoring Information -->

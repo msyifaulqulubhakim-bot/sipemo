@@ -73,9 +73,9 @@
                 </div>
 
                 <div class="bg-gray-50 rounded-xl p-6 border border-gray-200">
-                    <h4 class="text-sm font-semibold text-gray-900 mb-2">Berkas Dokumen Final Draft</h4>
+                    <h4 class="text-sm font-semibold text-gray-900 mb-2">Berkas Dokumen Final Draft (Versi {{ $finalDraft->current_version ?? 1 }})</h4>
                     <p class="text-xs text-gray-500 mb-4">Silakan unduh berkas final draft di bawah ini untuk diperiksa keilmuan dan format penulisannya.</p>
-                    
+
                     <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between bg-white border border-gray-200 p-4 rounded-lg">
                         <div class="flex items-center space-x-3 mb-3 sm:mb-0">
                             <svg class="h-8 w-8 text-blue-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -86,7 +86,7 @@
                                 <span class="block text-xs text-gray-400">Word Document (.doc / .docx)</span>
                             </div>
                         </div>
-                        <a href="{{ route('reviewer.final-draft.download', $finalDraft) }}" 
+                        <a href="{{ route('reviewer.final-draft.download', $finalDraft) }}"
                            class="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition">
                             Unduh Dokumen
                         </a>
@@ -94,135 +94,118 @@
                 </div>
             </div>
 
-            <!-- Right Column: Validation & Review Actions -->
+            <!-- Right Column: Blind Review Task & Actions -->
             <div class="bg-white shadow-sm sm:rounded-lg border border-gray-200 p-6">
-                <h3 class="text-lg font-semibold text-gray-900 mb-4 pb-2 border-b border-gray-100">Status & Validasi</h3>
+                <h3 class="text-lg font-semibold text-gray-900 mb-1">Status & Penilaian Anda</h3>
+                <p class="text-xs text-gray-500 mb-4 pb-2 border-b border-gray-100">
+                    Versi Dokumen: v{{ $finalDraft->current_version ?? 1 }} &bull; Putaran Review: {{ $finalDraft->current_round ?? 1 }} (Blind Review)
+                </p>
 
-                @if($finalDraft->status === 'pending_review')
-                    <form method="POST" action="{{ route('reviewer.final-draft.validate', $finalDraft) }}" x-data="{ decision: 'approved' }">
+                @if($finalDraft->isArchivedPeriode())
+                    <div class="mb-4 p-3 bg-gray-100 border border-gray-300 rounded-lg text-xs text-gray-700">
+                        Periode penyusunan ini telah diarsipkan. Dokumen bersifat read-only.
+                    </div>
+                @endif
+
+                @if($myReview->isPending() && $finalDraft->status === 'pending_review' && !$finalDraft->isArchivedPeriode())
+                    <form method="POST" action="{{ route('reviewer.final-draft.validate', $finalDraft) }}" x-data="{ decision: '{{ old('status', 'approved') }}' }">
                         @csrf
                         <div class="space-y-6">
-                            <!-- Pilihan Keputusan -->
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-2">Keputusan Reviewer</label>
-                                <div class="grid grid-cols-2 gap-3">
-                                    <label class="flex flex-col items-center justify-center p-3 border rounded-lg cursor-pointer transition-colors" :class="decision === 'approved' ? 'border-green-500 bg-green-50 text-green-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Keputusan Review Anda</label>
+                                <div class="grid grid-cols-1 gap-2.5">
+                                    <label class="flex items-center p-3 border rounded-lg cursor-pointer transition-colors" :class="decision === 'approved' ? 'border-green-500 bg-green-50 text-green-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'">
                                         <input type="radio" name="status" value="approved" class="sr-only" x-model="decision" />
-                                        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                                         </svg>
-                                        <span class="text-xs font-semibold">Menerima (Approve)</span>
+                                        <span class="text-xs font-semibold">Setujui (Approve)</span>
                                     </label>
-                                    <label class="flex flex-col items-center justify-center p-3 border rounded-lg cursor-pointer transition-colors" :class="decision === 'rejected' ? 'border-red-500 bg-red-50 text-red-700' : 'border-gray-200 text-gray-500 hover:bg-gray-50'">
+                                    <label class="flex items-center p-3 border rounded-lg cursor-pointer transition-colors" :class="decision === 'revision' ? 'border-orange-500 bg-orange-50 text-orange-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'">
+                                        <input type="radio" name="status" value="revision" class="sr-only" x-model="decision" />
+                                        <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path>
+                                        </svg>
+                                        <span class="text-xs font-semibold">Minta Revisi (Perbaikan)</span>
+                                    </label>
+                                    <label class="flex items-center p-3 border rounded-lg cursor-pointer transition-colors" :class="decision === 'rejected' ? 'border-red-500 bg-red-50 text-red-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50'">
                                         <input type="radio" name="status" value="rejected" class="sr-only" x-model="decision" />
-                                        <svg class="w-6 h-6 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <svg class="w-5 h-5 mr-2 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
                                         </svg>
-                                        <span class="text-xs font-semibold">Menolak (Reject)</span>
+                                        <span class="text-xs font-semibold">Tolak (Reject)</span>
                                     </label>
                                 </div>
                             </div>
 
-                            <!-- Catatan Penilaian -->
                             <div>
                                 <label for="catatan_reviewer" class="block text-sm font-medium text-gray-700 mb-1">
-                                    Catatan Reviewer
-                                    <span class="text-xs text-red-500 font-normal" x-show="decision === 'rejected'">*wajib diisi untuk penolakan</span>
+                                    Catatan Review Anda
+                                    <span class="text-xs text-red-500 font-normal" x-show="decision === 'revision' || decision === 'rejected'">*wajib diisi untuk revisi/penolakan</span>
                                 </label>
-                                <textarea id="catatan_reviewer" name="catatan_reviewer" rows="4" 
-                                    class="w-full border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 text-sm" 
-                                    placeholder="Tuliskan catatan review mengenai keilmuan, koreksi konten, atau perbaikan format modul di sini..." 
-                                    :required="decision === 'rejected'">{{ old('catatan_reviewer') }}</textarea>
+                                <textarea id="catatan_reviewer" name="catatan_reviewer" rows="4"
+                                    class="w-full border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500 text-sm"
+                                    placeholder="Tuliskan catatan review Anda di sini..."
+                                    :required="decision === 'revision' || decision === 'rejected'">{{ old('catatan_reviewer') }}</textarea>
                                 <x-input-error :messages="$errors->get('catatan_reviewer')" class="mt-1" />
                             </div>
 
-                            <button type="submit" 
-                                    :class="decision === 'approved' ? 'bg-green-600 hover:bg-green-700 focus:ring-green-500' : 'bg-red-600 hover:bg-red-700 focus:ring-red-500'"
+                            <button type="submit"
+                                    :class="decision === 'approved' ? 'bg-green-600 hover:bg-green-700 focus:ring-green-500' : (decision === 'revision' ? 'bg-orange-600 hover:bg-orange-700 focus:ring-orange-500' : 'bg-red-600 hover:bg-red-700 focus:ring-red-500')"
                                     class="w-full inline-flex justify-center items-center px-4 py-2.5 text-white font-medium rounded-md text-sm shadow-sm transition">
                                 Simpan & Kirim Penilaian
                             </button>
                         </div>
                     </form>
                 @else
-                    <!-- Hasil Validasi Sebelumnya -->
-                    <div class="space-y-6">
-                        <!-- Card Status Validasi Reviewer -->
+                    <div class="space-y-4">
                         <div class="border rounded-lg p-4 bg-gray-50">
-                            <h4 class="text-xs font-semibold text-gray-500 uppercase mb-2">Pemeriksaan Reviewer</h4>
-                            
-                            @if($finalDraft->status === 'rejected_by_reviewer')
-                                <div class="flex items-center text-red-700 mb-2">
-                                    <svg class="w-5 h-5 text-red-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"></path>
-                                    </svg>
-                                    <span class="text-sm font-semibold">Telah Ditolak</span>
-                                </div>
+                            <h4 class="text-xs font-semibold text-gray-500 uppercase mb-2">Keputusan Anda</h4>
+                            @if($myReview->isApproved())
+                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">Anda Menyetujui (v{{ $myReview->document_version }})</span>
+                            @elseif($myReview->isRevisionRequested())
+                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-orange-100 text-orange-800">Anda Meminta Revisi (v{{ $myReview->document_version }})</span>
+                            @elseif($myReview->isRejected())
+                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">Anda Menolak (v{{ $myReview->document_version }})</span>
                             @else
-                                <div class="flex items-center text-green-700 mb-2">
-                                    <svg class="w-5 h-5 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-                                    </svg>
-                                    <span class="text-sm font-semibold">Disetujui Reviewer</span>
-                                </div>
+                                <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-800">Menunggu Review</span>
                             @endif
-                            
-                            <div class="text-xs text-gray-500 space-y-1 mt-3">
-                                <div>Oleh: {{ $finalDraft->reviewerValidator->name ?? 'Reviewer' }}</div>
-                                @if($finalDraft->reviewer_validated_at)
-                                    <div>Waktu: {{ $finalDraft->reviewer_validated_at->format('d M Y H:i') }}</div>
-                                @endif
-                            </div>
-                            
-                            @if($finalDraft->catatan_reviewer)
-                                <div class="mt-4 border-t border-gray-200 pt-3">
-                                    <span class="block text-xs font-semibold text-gray-500 uppercase">Catatan Reviewer:</span>
-                                    <p class="text-xs text-gray-700 mt-1 italic">"{{ $finalDraft->catatan_reviewer }}"</p>
+
+                            @if($myReview->reviewed_at)
+                                <div class="text-xs text-gray-500 mt-2">Waktu: {{ $myReview->reviewed_at->format('d M Y H:i') }}</div>
+                            @endif
+
+                            @if($myReview->catatan)
+                                <div class="mt-3 border-t border-gray-200 pt-2">
+                                    <span class="block text-xs font-semibold text-gray-500 uppercase">Catatan Anda:</span>
+                                    <p class="text-xs text-gray-700 mt-1 italic">"{{ $myReview->catatan }}"</p>
                                 </div>
                             @endif
                         </div>
 
-                        <!-- Card Status Validasi LPM (bila sudah ada) -->
-                        <div class="border rounded-lg p-4 bg-gray-50">
-                            <h4 class="text-xs font-semibold text-gray-500 uppercase mb-2">Pemeriksaan LPM</h4>
-                            
-                            @if($finalDraft->isLpmValidated())
-                                @if($finalDraft->status === 'approved')
-                                    <div class="flex items-center text-green-700 mb-2">
-                                        <svg class="w-5 h-5 text-green-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"></path>
-                                        </svg>
-                                        <span class="text-sm font-semibold">Telah Disetujui LPM</span>
+                        @if($finalDraft->status === 'pending_review')
+                            <div class="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
+                                Penilaian Anda sudah tercatat. Sistem sedang menunggu hasil penilaian dari Reviewer lainnya (Wait-All).
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
+                @if($myHistories->isNotEmpty())
+                    <div class="mt-6 pt-4 border-t border-gray-200">
+                        <h4 class="text-xs font-semibold text-gray-500 uppercase mb-2">Riwayat Penilaian Anda</h4>
+                        <div class="space-y-2 max-h-48 overflow-y-auto">
+                            @foreach($myHistories as $hist)
+                                <div class="text-xs bg-gray-50 border border-gray-200 rounded p-2">
+                                    <div class="flex justify-between font-medium text-gray-800">
+                                        <span>Putaran {{ $hist->round }} (v{{ $hist->document_version }}): {{ ucfirst($hist->decision) }}</span>
+                                        <span class="text-gray-400">{{ $hist->created_at?->format('d M Y H:i') }}</span>
                                     </div>
-                                @elseif($finalDraft->status === 'rejected')
-                                    <div class="flex items-center text-red-700 mb-2">
-                                        <svg class="w-5 h-5 text-red-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                            <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"></path>
-                                    </svg>
-                                        <span class="text-sm font-semibold">Ditolak LPM</span>
-                                    </div>
-                                @endif
-                                
-                                <div class="text-xs text-gray-500 space-y-1 mt-3">
-                                    <div>Oleh: {{ $finalDraft->lpmValidator->name ?? 'LPM' }}</div>
-                                    @if($finalDraft->lpm_validated_at)
-                                        <div>Waktu: {{ $finalDraft->lpm_validated_at->format('d M Y H:i') }}</div>
+                                    @if($hist->catatan)
+                                        <p class="text-gray-600 italic mt-1">"{{ $hist->catatan }}"</p>
                                     @endif
                                 </div>
-                                
-                                @if($finalDraft->catatan_lpm)
-                                    <div class="mt-4 border-t border-gray-200 pt-3">
-                                        <span class="block text-xs font-semibold text-gray-500 uppercase">Catatan LPM:</span>
-                                        <p class="text-xs text-gray-700 mt-1 italic">"{{ $finalDraft->catatan_lpm }}"</p>
-                                    </div>
-                                @endif
-                            @else
-                                <div class="flex items-center text-yellow-700 mb-2">
-                                    <svg class="w-5 h-5 text-yellow-500 mr-2" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clip-rule="evenodd"></path>
-                                    </svg>
-                                    <span class="text-sm font-semibold">Menunggu Validasi LPM</span>
-                                </div>
-                            @endif
+                            @endforeach
                         </div>
                     </div>
                 @endif

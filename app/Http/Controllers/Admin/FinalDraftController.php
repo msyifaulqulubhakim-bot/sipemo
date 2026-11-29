@@ -51,7 +51,15 @@ class FinalDraftController extends Controller
 
     public function show(FinalDraft $finalDraft)
     {
-        $finalDraft->load(['penyusunApplication', 'mataKuliah', 'lpmValidator']);
+        $finalDraft->load([
+            'penyusunApplication.periode',
+            'mataKuliah.jurusan',
+            'lpmValidator',
+            'reviews.reviewer',
+            'versions.uploader',
+            'reviewHistories.reviewer',
+            'reviewHistories.actor',
+        ]);
         
         return view('admin.final-draft.show', compact('finalDraft'));
     }

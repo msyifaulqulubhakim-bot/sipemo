@@ -65,6 +65,17 @@
                 </a>
             @endif
 
+            @if($periode->status !== 'archived')
+                <button type="button"
+                        onclick="window.dispatchEvent(new CustomEvent('open-manual-archive-modal'))"
+                        class="inline-flex items-center px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-md shadow-sm transition">
+                    <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/>
+                    </svg>
+                    Arsipkan Periode
+                </button>
+            @endif
+
             @if($periode->status === 'archived')
                 <a href="{{ route('admin.periode.arsip') }}"
                    class="inline-flex items-center px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-md transition-colors duration-150">
@@ -84,6 +95,77 @@
             @endif
         </div>
     </div>
+
+    {{-- Modal Konfirmasi Pengarsipan Manual --}}
+    @if($periode->status !== 'archived')
+        <div x-data="{ open: {{ $errors->has('alasan') ? 'true' : 'false' }} }"
+             x-show="open"
+             x-cloak
+             @open-manual-archive-modal.window="open = true"
+             @keydown.escape.window="open = false"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6" @click.away="open = false">
+                <div class="flex items-start gap-3">
+                    <div class="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                        <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h4 class="text-base font-semibold text-gray-900">Arsipkan Periode Secara Manual?</h4>
+                        <p class="mt-1 text-sm text-gray-600">
+                            Periode <strong>{{ $periode->nama_periode }}</strong> akan diubah ke status <strong>Arsip (Read-Only)</strong> dan tidak dapat diaktifkan kembali. Seluruh data, relasi, dokumen, review, dan riwayat tetap tersimpan aman.
+                        </p>
+                    </div>
+                </div>
+
+                @if(isset($archiveEligibility) && !$archiveEligibility['eligible'])
+                    <div class="mt-4 bg-amber-50 border-l-4 border-amber-500 p-3 rounded-r-md">
+                        <p class="text-xs font-semibold text-amber-900">
+                            Peringatan: Masih terdapat tahap atau kewajiban Penyusun yang belum selesai!
+                        </p>
+                        <ul class="mt-1.5 list-disc list-inside text-xs text-amber-800 space-y-0.5 max-h-36 overflow-y-auto">
+                            @foreach($archiveEligibility['reasons'] as $reason)
+                                <li>{{ $reason }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('admin.periode.archive', $periode) }}" class="mt-4 space-y-4">
+                    @csrf
+                    <div>
+                        <label for="alasan_arsip_manual" class="block text-sm font-medium text-gray-700 mb-1">
+                            Alasan Pengarsipan Manual <span class="text-red-500">*</span>
+                        </label>
+                        <textarea id="alasan_arsip_manual"
+                                  name="alasan"
+                                  rows="3"
+                                  required
+                                  minlength="5"
+                                  maxlength="1000"
+                                  placeholder="Jelaskan alasan pengarsipan manual (minimal 5 karakter)..."
+                                  class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:ring-red-500 focus:border-red-500">{{ old('alasan') }}</textarea>
+                        @error('alasan')
+                            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t">
+                        <button type="button"
+                                @click="open = false"
+                                class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-md transition">
+                            Batal
+                        </button>
+                        <button type="submit"
+                                class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-md transition">
+                            Ya, Arsipkan Periode
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
 @endsection
 
 @section('content')
@@ -104,6 +186,15 @@
             @if(session('info'))
                 <div class="bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-md">
                     <p class="text-sm font-medium text-blue-800">{{ session('info') }}</p>
+                </div>
+            @endif
+            @if($errors->any())
+                <div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-r-md">
+                    <ul class="list-disc list-inside text-sm font-medium text-red-800">
+                        @foreach($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
                 </div>
             @endif
 
@@ -205,7 +296,8 @@
             {{-- 4 Tahap Penyusunan --}}
             @php
                 $tahapList = $periode->tahapPenyusunans->keyBy('tahap');
-                $activeTahap = $periode->tahapPenyusunans->first(fn($t) => $t->isActiveStatus());
+                $activeTahaps = $periode->tahapPenyusunans->filter(fn($t) => $t->isActiveStatus());
+                $activeTahapCount = $activeTahaps->count();
                 $completedTahapCount = $periode->tahapPenyusunans->filter(fn($t) => $t->isCompletedStatus())->count();
                 $defaultTahap = [
                     1 => ['nama' => 'Tahap 1', 'modul' => 'Modul 1 dan Modul 2'],
@@ -235,7 +327,7 @@
                 <div class="px-6 py-4 border-b border-gray-200 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
                     <div>
                         <h3 class="text-base font-semibold text-gray-900">Struktur Tahap Penyusunan (4 Tahap &amp; 6 Modul)</h3>
-                        <p class="text-xs text-gray-500 mt-0.5">Setiap periode terdiri dari tepat 4 tahap dengan maksimal 1 tahap Aktif dalam satu waktu.</p>
+                        <p class="text-xs text-gray-500 mt-0.5">Setiap periode terdiri dari tepat 4 tahap dengan minimal 1 tahap Aktif dan maksimal 4 tahap Aktif bersamaan.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 text-xs">
                         <span class="px-2.5 py-1 rounded-md bg-gray-100 text-gray-700 font-medium">
@@ -244,13 +336,13 @@
                         <span class="px-2.5 py-1 rounded-md bg-gray-100 text-gray-700 font-medium">
                             4 Tahap
                         </span>
-                        @if($activeTahap)
+                        @if($activeTahapCount > 0)
                             <span class="px-2.5 py-1 rounded-md bg-green-100 text-green-800 font-semibold">
-                                Tahap Aktif: {{ $activeTahap->nama_tahap }}
+                                Tahap Aktif: {{ $activeTahapCount }} dari 4 ({{ $activeTahaps->pluck('nama_tahap')->implode(', ') }})
                             </span>
                         @else
                             <span class="px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 font-medium">
-                                Tidak ada tahap yang sedang aktif.
+                                Belum ada tahap yang aktif (minimal 1 harus aktif).
                             </span>
                         @endif
                         <span class="px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 font-semibold">
@@ -313,17 +405,23 @@
                                 @if($tahapData && $periode->status === 'active')
                                     <div class="mt-3 pt-3 border-t border-gray-200 flex flex-col gap-2">
                                         @if($isAktif)
-                                            <button type="button"
-                                                    @click="openConfirm(
-                                                        'Nonaktifkan {{ $tahapData->nama_tahap }} sementara?',
-                                                        'Penyusun tidak dapat melanjutkan pengerjaan atau mengunggah modul baru pada tahap ini selama dinonaktifkan. Seluruh progres dan dokumen yang sudah tersimpan tetap dipertahankan.',
-                                                        'Nonaktifkan Tahap',
-                                                        'bg-amber-600 hover:bg-amber-700',
-                                                        '{{ route('admin.periode.tahap.deactivate', [$periode, $tahapData]) }}'
-                                                    )"
-                                                    class="w-full inline-flex justify-center items-center px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-md transition">
-                                                Nonaktifkan Sementara
-                                            </button>
+                                            @if($activeTahapCount > 1)
+                                                <button type="button"
+                                                        @click="openConfirm(
+                                                            'Nonaktifkan {{ $tahapData->nama_tahap }} sementara?',
+                                                            'Penyusun tidak dapat melanjutkan pengerjaan atau mengunggah modul baru pada tahap ini selama dinonaktifkan. Seluruh progres dan dokumen yang sudah tersimpan tetap dipertahankan.',
+                                                            'Nonaktifkan Tahap',
+                                                            'bg-amber-600 hover:bg-amber-700',
+                                                            '{{ route('admin.periode.tahap.deactivate', [$periode, $tahapData]) }}'
+                                                        )"
+                                                        class="w-full inline-flex justify-center items-center px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-semibold rounded-md transition">
+                                                    Nonaktifkan Sementara
+                                                </button>
+                                            @else
+                                                <span class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1 text-center">
+                                                    Tahap aktif terakhir (minimal 1 tahap harus tetap Aktif).
+                                                </span>
+                                            @endif
                                             <button type="button"
                                                     @click="openConfirm(
                                                         'Tandai {{ $tahapData->nama_tahap }} Selesai?',
@@ -336,23 +434,17 @@
                                                 Tandai Selesai
                                             </button>
                                         @elseif($isNonaktif)
-                                            @if(!$activeTahap)
-                                                <button type="button"
-                                                        @click="openConfirm(
-                                                            'Aktifkan {{ $tahapData->nama_tahap }}?',
-                                                            '{{ $tahapData->nama_tahap }} akan dibuka untuk Penyusun. Pastikan tidak ada tahap lain yang sedang aktif.',
-                                                            'Ya, Aktifkan',
-                                                            'bg-green-600 hover:bg-green-700',
-                                                            '{{ route('admin.periode.tahap.activate', [$periode, $tahapData]) }}'
-                                                        )"
-                                                        class="w-full inline-flex justify-center items-center px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-md transition">
-                                                    Aktifkan Tahap
-                                                </button>
-                                            @else
-                                                <p class="text-[11px] text-gray-500 italic text-center">
-                                                    {{ $activeTahap->nama_tahap }} sedang aktif.
-                                                </p>
-                                            @endif
+                                            <button type="button"
+                                                    @click="openConfirm(
+                                                        'Aktifkan {{ $tahapData->nama_tahap }}?',
+                                                        '{{ $tahapData->nama_tahap }} akan dibuka untuk Penyusun. Hingga 4 tahap dapat aktif secara bersamaan.',
+                                                        'Ya, Aktifkan',
+                                                        'bg-green-600 hover:bg-green-700',
+                                                        '{{ route('admin.periode.tahap.activate', [$periode, $tahapData]) }}'
+                                                    )"
+                                                    class="w-full inline-flex justify-center items-center px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-md transition">
+                                                Aktifkan Tahap
+                                            </button>
                                             <button type="button"
                                                     @click="openConfirm(
                                                         'Tandai {{ $tahapData->nama_tahap }} Selesai?',
@@ -509,7 +601,11 @@
                                             <td class="px-4 py-3 whitespace-nowrap">
                                                 @if($history->aksi === 'archive')
                                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-800">
-                                                        Diarsipkan
+                                                        Diarsipkan Otomatis
+                                                    </span>
+                                                @elseif($history->aksi === 'archive_manual')
+                                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-800">
+                                                        Diarsipkan Manual
                                                     </span>
                                                 @elseif($history->aksi === 'activate')
                                                     <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-green-100 text-green-800">
@@ -564,5 +660,76 @@
 
         </div>
     </div>
+
+    {{-- Modal Konfirmasi Pengarsipan Manual --}}
+    @if($periode->status !== 'archived')
+        <div x-data="{ open: {{ $errors->has('alasan') ? 'true' : 'false' }} }"
+             x-show="open"
+             x-cloak
+             @open-manual-archive-modal.window="open = true"
+             @keydown.escape.window="open = false"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+            <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-6" @click.away="open = false">
+                <div class="flex items-start gap-3">
+                    <div class="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
+                        <svg class="w-5 h-5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/>
+                        </svg>
+                    </div>
+                    <div class="flex-1">
+                        <h4 class="text-base font-semibold text-gray-900">Arsipkan Periode Secara Manual?</h4>
+                        <p class="mt-1 text-sm text-gray-600">
+                            Periode <strong>{{ $periode->nama_periode }}</strong> akan diubah ke status <strong>Arsip (Read-Only)</strong> dan tidak dapat diaktifkan kembali. Seluruh data, relasi, dokumen, review, dan riwayat tetap tersimpan aman.
+                        </p>
+                    </div>
+                </div>
+
+                @if(isset($archiveEligibility) && !$archiveEligibility['eligible'])
+                    <div class="mt-4 bg-amber-50 border-l-4 border-amber-500 p-3 rounded-r-md">
+                        <p class="text-xs font-semibold text-amber-900">
+                            Peringatan: Masih terdapat tahap atau kewajiban Penyusun yang belum selesai!
+                        </p>
+                        <ul class="mt-1.5 list-disc list-inside text-xs text-amber-800 space-y-0.5 max-h-36 overflow-y-auto">
+                            @foreach($archiveEligibility['reasons'] as $reason)
+                                <li>{{ $reason }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                <form method="POST" action="{{ route('admin.periode.archive', $periode) }}" class="mt-4 space-y-4">
+                    @csrf
+                    <div>
+                        <label for="alasan_arsip_manual" class="block text-sm font-medium text-gray-700 mb-1">
+                            Alasan Pengarsipan Manual <span class="text-red-500">*</span>
+                        </label>
+                        <textarea id="alasan_arsip_manual"
+                                  name="alasan"
+                                  rows="3"
+                                  required
+                                  minlength="5"
+                                  maxlength="1000"
+                                  placeholder="Jelaskan alasan pengarsipan manual (minimal 5 karakter)..."
+                                  class="w-full border-gray-300 rounded-md shadow-sm text-sm focus:ring-red-500 focus:border-red-500">{{ old('alasan') }}</textarea>
+                        @error('alasan')
+                            <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-2 border-t">
+                        <button type="button"
+                                @click="open = false"
+                                class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-medium rounded-md transition">
+                            Batal
+                        </button>
+                        <button type="submit"
+                                class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-semibold rounded-md transition">
+                            Ya, Arsipkan Periode
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
 @endsection
 

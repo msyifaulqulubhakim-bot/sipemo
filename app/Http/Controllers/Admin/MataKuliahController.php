@@ -5,7 +5,11 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Jurusan;
 use App\Models\MataKuliah;
+use App\Models\ReviewerApplication;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class MataKuliahController extends Controller
 {
@@ -14,7 +18,7 @@ class MataKuliahController extends Controller
      */
     public function index()
     {
-        $mataKuliah = MataKuliah::with('jurusan')->orderBy('semester', 'asc')->paginate(10);
+        $mataKuliah = MataKuliah::with(['jurusan', 'reviewers'])->withCount('reviewers')->orderBy('semester', 'asc')->paginate(10);
         return view('admin.mata-kuliah.index', compact('mataKuliah'));
     }
 
@@ -52,8 +56,92 @@ class MataKuliahController extends Controller
      */
     public function show(MataKuliah $mataKuliah)
     {
-        $mataKuliah->load('jurusan');
-        return view('admin.mata-kuliah.show', compact('mataKuliah'));
+        $mataKuliah->load(['jurusan', 'reviewers']);
+
+        $eligibleReviewers = User::where('is_reviewer', true)
+            ->whereExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('reviewer_applications')
+                    ->whereColumn('reviewer_applications.email', 'users.email')
+                    ->where('reviewer_applications.status', 'approved');
+            })
+            ->orderBy('name')
+            ->get();
+
+        return view('admin.mata-kuliah.show', compact('mataKuliah', 'eligibleReviewers'));
+    }
+
+    /**
+     * Kelola penugasan banyak reviewer pada mata kuliah (hanya berlaku untuk Final Draft baru).
+     */
+    public function assignReviewers(Request $request, MataKuliah $mataKuliah)
+    {
+        $request->validate([
+            'reviewer_ids' => 'required|array|min:1',
+            'reviewer_ids.*' => 'integer|exists:users,id',
+        ], [
+            'reviewer_ids.required' => 'Minimal satu Reviewer harus dipilih untuk mata kuliah ini.',
+            'reviewer_ids.min' => 'Minimal satu Reviewer harus ditugaskan pada mata kuliah ini.',
+        ]);
+
+        $reviewerIds = collect($request->input('reviewer_ids', []))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $validReviewers = User::whereIn('id', $reviewerIds)
+            ->where('is_reviewer', true)
+            ->whereExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('reviewer_applications')
+                    ->whereColumn('reviewer_applications.email', 'users.email')
+                    ->where('reviewer_applications.status', 'approved');
+            })
+            ->pluck('id');
+
+        if ($validReviewers->count() !== $reviewerIds->count()) {
+            return redirect()->back()
+                ->with('error', 'Hanya akun Reviewer aktif yang telah disetujui Admin yang dapat ditugaskan.')
+                ->withInput();
+        }
+
+        DB::transaction(function () use ($mataKuliah, $reviewerIds) {
+            $mataKuliah->reviewers()->syncWithPivotValues($reviewerIds->all(), [
+                'assigned_by' => Auth::id(),
+            ]);
+
+            // Kompatibilitas kolom lama
+            $mataKuliah->update([
+                'reviewer_id' => $reviewerIds->first(),
+            ]);
+        });
+
+        return redirect()->route('admin.mata-kuliah.show', $mataKuliah)
+            ->with('success', 'Penugasan Reviewer berhasil diperbarui untuk pengajuan Final Draft berikutnya.');
+    }
+
+    /**
+     * Hapus satu reviewer dari penugasan mata kuliah (minimal 1 reviewer harus tersisa).
+     */
+    public function removeReviewer(MataKuliah $mataKuliah, User $reviewer)
+    {
+        $currentCount = $mataKuliah->reviewers()->count();
+        if ($currentCount <= 1 && $mataKuliah->reviewers()->where('users.id', $reviewer->id)->exists()) {
+            return redirect()->back()
+                ->with('error', 'Mata kuliah harus memiliki minimal satu Reviewer yang ditugaskan.');
+        }
+
+        DB::transaction(function () use ($mataKuliah, $reviewer) {
+            $mataKuliah->reviewers()->detach($reviewer->id);
+
+            if ((int) $mataKuliah->reviewer_id === (int) $reviewer->id) {
+                $nextId = $mataKuliah->reviewers()->value('users.id');
+                $mataKuliah->update(['reviewer_id' => $nextId]);
+            }
+        });
+
+        return redirect()->route('admin.mata-kuliah.show', $mataKuliah)
+            ->with('success', 'Reviewer berhasil dihapus dari penugasan mata kuliah (berlaku untuk Final Draft berikutnya).');
     }
 
     /**

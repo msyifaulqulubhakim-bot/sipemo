@@ -8,6 +8,7 @@ use App\Models\Modul;
 use App\Models\PenyusunApplication;
 use App\Models\TahapPenyusunan;
 use App\Services\NotificationService;
+use App\Services\PeriodeArchivingService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
@@ -105,8 +106,17 @@ class ModulController extends Controller
         ]);
 
         if ($oldStatus !== 'approved') {
-            $modul->loadMissing(['penyusunApplication', 'tahapPenyusunan']);
+            $modul->loadMissing(['penyusunApplication.periode', 'tahapPenyusunan']);
             app(NotificationService::class)->sendModulValidated($modul, 'approved', $request->catatan_admin);
+        } else {
+            $modul->loadMissing(['penyusunApplication.periode']);
+        }
+
+        if ($modul->penyusunApplication?->periode) {
+            app(PeriodeArchivingService::class)->tryAutoArchive(
+                $modul->penyusunApplication->periode,
+                'modul_approved'
+            );
         }
 
         return redirect()->back()
