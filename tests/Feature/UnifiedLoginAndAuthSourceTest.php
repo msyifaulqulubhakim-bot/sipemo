@@ -342,9 +342,49 @@ class UnifiedLoginAndAuthSourceTest extends TestCase
             'sks' => 2,
         ]);
 
-        // Form Penyusun dan Reviewer tetap dapat dibuka
-        $this->get(route('penyusun.apply.create'))->assertOk()->assertSee('Pendaftaran Penyusun Modul');
+        // Guest tidak boleh membuka/mengirim form Penyusun; diarahkan ke login atau 403
+        $this->get(route('penyusun.apply.create'))->assertRedirect(route('login'));
+        $this->post(route('penyusun.apply.store'), [])->assertForbidden();
+
+        // Akun local tidak boleh membuka atau mengirim pengajuan Penyusun
+        $localViewer = User::factory()->create([
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'is_reviewer' => true,
+            'is_active' => true,
+        ]);
+        $this->actingAs($localViewer)->get(route('penyusun.apply.create'))->assertForbidden();
+        $this->actingAs($localViewer)->post(route('penyusun.apply.store'), [
+            'nama_penyusun' => $localViewer->name,
+            'email' => $localViewer->email,
+            'no_wa' => '081234567899',
+            'nip' => '199103032018011009',
+            'nidn' => '0403039109',
+            'judul_bahan_ajar' => 'Modul Local Ditolak',
+            'jurusan_id' => $jurusan->id,
+            'mata_kuliah_id' => $mk->id,
+            'setuju_informasi' => '1',
+            'setuju_pelaksanaan' => '1',
+            'setuju_jml_modul' => '1',
+            'setuju_pembiayaan' => '1',
+        ])->assertForbidden();
+
+        // Form Reviewer tetap terbuka untuk publik
         $this->get(route('reviewer.apply.create'))->assertOk()->assertSee('Pendaftaran Reviewer Modul');
+
+        // Form Penyusun dapat diakses setelah login melalui Portal Kampus
+        $penyusunEmail = 'penyusun.baru.' . uniqid() . '@uinssc.ac.id';
+        $portalApplicant = User::factory()->create([
+            'name' => 'Penyusun Baru',
+            'email' => $penyusunEmail,
+            'nip' => '199103032018011003',
+            'nidn' => '0403039103',
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
+            'is_active' => true,
+        ]);
+        $this->actingAs($portalApplicant)
+            ->get(route('penyusun.apply.create'))
+            ->assertOk()
+            ->assertSee('Pendaftaran Penyusun Modul');
 
         // NIDN wajib bagi Reviewer
         $cert = UploadedFile::fake()->createWithContent('cert.pdf', "%PDF-1.4\nDummy\n%%EOF");
@@ -369,9 +409,8 @@ class UnifiedLoginAndAuthSourceTest extends TestCase
             'setuju_informasi' => '1',
         ])->assertSessionHasErrors('nip');
 
-        // Pengajuan Penyusun baru & approval Admin membuat akun portal dengan NIP/NIDN tersalin & kirim email
-        $penyusunEmail = 'penyusun.baru.' . uniqid() . '@uinssc.ac.id';
-        $this->post(route('penyusun.apply.store'), [
+        // Pengajuan Penyusun oleh user Portal & approval Admin mengaktifkan role Penyusun dengan auth_source portal
+        $this->actingAs($portalApplicant)->post(route('penyusun.apply.store'), [
             'nama_penyusun' => 'Penyusun Baru',
             'email' => $penyusunEmail,
             'no_wa' => '081234567899',
@@ -395,6 +434,87 @@ class UnifiedLoginAndAuthSourceTest extends TestCase
         $this->assertEquals('0403039103', $createdPenyusun->nidn);
         $this->assertTrue($createdPenyusun->is_penyusun);
         Notification::assertSentOnDemand(PenyusunApprovedNotification::class);
+    }
+
+    public function test_admin_cannot_approve_penyusun_without_portal_user_or_assign_penyusun_to_local_user(): void
+    {
+        PeriodePenyusunan::where('status', 'active')->update(['status' => 'draft']);
+        $admin = User::factory()->create([
+            'is_admin' => true,
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'is_active' => true,
+        ]);
+
+        $periode = PeriodePenyusunan::create([
+            'nama_periode' => 'Periode Approval Guard Test',
+            'tanggal_mulai' => now()->subDays(1)->toDateString(),
+            'tanggal_selesai' => now()->addDays(15)->toDateString(),
+            'status' => 'active',
+        ]);
+
+        // Aplikasi tanpa user Portal terkait tidak boleh disetujui
+        $orphanApp = PenyusunApplication::create([
+            'nama_penyusun' => 'Pendaftar Tanpa Akun Portal',
+            'email' => 'no.portal.' . uniqid() . '@uinssc.ac.id',
+            'no_wa' => '081234567801',
+            'nip' => '199001012019011011',
+            'nidn' => '0411119001',
+            'judul_bahan_ajar' => 'Modul Tanpa Portal',
+            'jurusan' => 'S1 PJJ Pendidikan Agama Islam',
+            'semester' => 'Semester 1',
+            'mata_kuliah' => 'Ilmu Kalam',
+            'status' => 'pending',
+        ]);
+        $this->actingAs($admin)
+            ->post(route('admin.penyusun.approve', $orphanApp))
+            ->assertSessionHas('error');
+        $this->assertEquals('pending', $orphanApp->fresh()->status);
+
+        // Aplikasi yang email-nya milik user local tidak boleh disetujui
+        $localUser = User::factory()->create([
+            'email' => 'local.owner.' . uniqid() . '@example.com',
+            'nidn' => '0422229002',
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'is_reviewer' => true,
+            'is_active' => true,
+        ]);
+        $localApp = PenyusunApplication::create([
+            'nama_penyusun' => $localUser->name,
+            'email' => $localUser->email,
+            'no_wa' => '081234567802',
+            'nidn' => $localUser->nidn,
+            'judul_bahan_ajar' => 'Modul Lokal Ditolak',
+            'jurusan' => 'S1 PJJ Pendidikan Agama Islam',
+            'semester' => 'Semester 1',
+            'mata_kuliah' => 'Fiqih',
+            'status' => 'pending',
+        ]);
+        $this->actingAs($admin)
+            ->post(route('admin.penyusun.approve', $localApp))
+            ->assertSessionHas('error');
+        $this->assertEquals('pending', $localApp->fresh()->status);
+        $this->assertFalse($localUser->fresh()->is_penyusun);
+
+        // Admin user management menolak pemberian is_penyusun ke akun local
+        $this->actingAs($admin)->post(route('admin.user.store'), [
+            'name' => 'Lokal Penyusun Ditolak',
+            'email' => 'lokal.penyusun.' . uniqid() . '@example.com',
+            'username' => 'lokal_penyusun_' . uniqid(),
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'is_penyusun' => '1',
+        ])->assertSessionHasErrors('is_penyusun');
+
+        $this->actingAs($admin)->put(route('admin.user.update', $localUser), [
+            'name' => $localUser->name,
+            'email' => $localUser->email,
+            'nidn' => $localUser->nidn,
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'is_penyusun' => '1',
+            'is_active' => '1',
+        ])->assertSessionHasErrors('is_penyusun');
+        $this->assertFalse($localUser->fresh()->is_penyusun);
     }
 
     public function test_17_and_18_ambiguous_identity_is_rejected_and_admin_user_management_prevents_conflicts(): void

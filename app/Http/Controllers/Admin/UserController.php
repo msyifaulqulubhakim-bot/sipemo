@@ -83,6 +83,15 @@ class UserController extends Controller
             }
         }
 
+        $wantsPenyusun = $request->boolean('is_penyusun');
+        if ($wantsPenyusun && $authSource !== User::AUTH_SOURCE_PORTAL) {
+            return redirect()->back()
+                ->withErrors([
+                    'is_penyusun' => 'Role Penyusun hanya dapat diberikan kepada akun dengan sumber autentikasi Portal Kampus.',
+                ])
+                ->withInput();
+        }
+
         try {
             $passwordPlain = $request->filled('password')
                 ? $request->password
@@ -97,7 +106,7 @@ class UserController extends Controller
                 'auth_source' => $authSource,
                 'password' => Hash::make($passwordPlain),
                 'is_admin' => $request->has('is_admin'),
-                'is_penyusun' => $request->has('is_penyusun'),
+                'is_penyusun' => $wantsPenyusun,
                 'is_lpm' => $request->has('is_lpm'),
                 'is_reviewer' => $wantsReviewer,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
@@ -215,6 +224,16 @@ class UserController extends Controller
             }
         }
 
+        $targetAuthSource = $request->input('auth_source', $user->auth_source ?: User::AUTH_SOURCE_LOCAL);
+        $wantsPenyusun = $request->boolean('is_penyusun');
+        if ($wantsPenyusun && $targetAuthSource !== User::AUTH_SOURCE_PORTAL) {
+            return redirect()->back()
+                ->withErrors([
+                    'is_penyusun' => 'Role Penyusun hanya dapat diberikan kepada akun dengan sumber autentikasi Portal Kampus.',
+                ])
+                ->withInput();
+        }
+
         try {
             $updateData = [
                 'name' => $request->name,
@@ -222,9 +241,9 @@ class UserController extends Controller
                 'username' => $username,
                 'nip' => $nip,
                 'nidn' => $nidn,
-                'auth_source' => $request->input('auth_source', $user->auth_source ?: User::AUTH_SOURCE_LOCAL),
+                'auth_source' => $targetAuthSource,
                 'is_admin' => $wantsAdmin,
-                'is_penyusun' => $request->has('is_penyusun'),
+                'is_penyusun' => $wantsPenyusun,
                 'is_lpm' => $request->has('is_lpm'),
                 'is_reviewer' => $wantsReviewer,
                 'is_active' => $wantsActive,

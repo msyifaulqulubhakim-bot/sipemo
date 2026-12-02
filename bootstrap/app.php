@@ -12,6 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
+            'active' => \App\Http\Middleware\EnsureUserIsActive::class,
             'admin' => \App\Http\Middleware\AdminMiddleware::class,
             'penyusun' => \App\Http\Middleware\PenyusunMiddleware::class,
             'lpm' => \App\Http\Middleware\LpmMiddleware::class,

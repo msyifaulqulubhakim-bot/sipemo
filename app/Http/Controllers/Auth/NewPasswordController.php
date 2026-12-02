@@ -36,6 +36,13 @@ class NewPasswordController extends Controller
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
         ]);
 
+        $targetUser = User::where('email', $request->input('email'))->first();
+        if ($targetUser && $targetUser->isPortalAuth()) {
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => 'Akun Portal Kampus tidak dapat mereset password di SIPeMo. Gunakan portal kampus untuk pengelolaan password.']);
+        }
+
         // Here we will attempt to reset the user's password. If it is successful we
         // will update the password on an actual user model and persist it to the
         // database. Otherwise we will parse the error and return the response.

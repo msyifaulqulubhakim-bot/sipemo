@@ -70,4 +70,32 @@ class PasswordResetTest extends TestCase
             return true;
         });
     }
+
+    public function test_portal_user_cannot_reset_local_password(): void
+    {
+        Notification::fake();
+
+        $portalUser = User::factory()->create([
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
+            'is_penyusun' => true,
+            'password' => \Illuminate\Support\Facades\Hash::make('portal-secret-initial'),
+        ]);
+        $originalHash = $portalUser->password;
+
+        $this->post('/forgot-password', ['email' => $portalUser->email]);
+        Notification::assertNothingSentTo($portalUser);
+
+        // Bahkan jika token reset tersedia langsung di broker, NewPasswordController harus tetap menolak
+        $token = \Illuminate\Support\Facades\Password::broker()->createToken($portalUser);
+
+        $response = $this->post('/reset-password', [
+            'token' => $token,
+            'email' => $portalUser->email,
+            'password' => 'new-local-password',
+            'password_confirmation' => 'new-local-password',
+        ]);
+
+        $response->assertSessionHasErrors('email');
+        $this->assertSame($originalHash, $portalUser->fresh()->password);
+    }
 }

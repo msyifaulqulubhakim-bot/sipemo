@@ -16,6 +16,16 @@ class PenyusunApplicationController extends Controller
 {
     public function create()
     {
+        if (!Auth::check()) {
+            return redirect()->route('login')
+                ->with('status', 'Silakan login menggunakan akun Portal Kampus terlebih dahulu untuk mendaftar sebagai Penyusun.');
+        }
+
+        $user = Auth::user();
+        if (!$user->isPortalAuth() || !$user->isActiveAccount()) {
+            abort(403, 'Pendaftaran Penyusun hanya tersedia untuk akun aktif yang login melalui Portal Kampus.');
+        }
+
         // Hanya ambil bagian S1 dan S2 PJJ Pendidikan Agama Islam yang memiliki mata kuliah
         $jurusan = Jurusan::where(function ($query) {
             $query->whereIn('kode_jurusan', ['PJJPAI-S1', 'PJJPAI-S2'])
@@ -26,24 +36,24 @@ class PenyusunApplicationController extends Controller
         ->get();
 
         // Auto-fill data dari user kampus yang sudah login
-        $kampusUser = null;
-        if (Auth::check()) {
-            $user = Auth::user();
-            if ($user->isPortalAuth() || $user->nip || $user->nidn) {
-                $kampusUser = [
-                    'nama' => $user->name,
-                    'email' => $user->email,
-                    'nip' => $user->nip,
-                    'nidn' => $user->nidn,
-                ];
-            }
-        }
+        $kampusUser = [
+            'nama' => $user->name,
+            'email' => $user->email,
+            'nip' => $user->nip,
+            'nidn' => $user->nidn,
+        ];
 
         return view('penyusun.daftar', compact('jurusan', 'kampusUser'));
     }
 
     public function store(Request $request)
     {
+        if (!Auth::check() || !Auth::user()->isPortalAuth() || !Auth::user()->isActiveAccount()) {
+            abort(403, 'Pengajuan Penyusun hanya diperbolehkan untuk akun aktif yang login melalui Portal Kampus.');
+        }
+
+        $portalUser = Auth::user();
+
         $validated = $request->validate([
             'nama_penyusun' => ['required', 'string', 'max:255'],
             'email' => [
@@ -77,6 +87,12 @@ class PenyusunApplicationController extends Controller
             'setuju_jml_modul' => ['accepted'],
             'setuju_pembiayaan' => ['accepted'],
         ]);
+
+        if (strcasecmp(trim($validated['email']), trim($portalUser->email)) !== 0) {
+            return back()->withErrors([
+                'email' => 'Email pengajuan harus sama dengan email akun Portal Kampus yang sedang login.',
+            ])->withInput();
+        }
 
         $identityError = app(UserIdentityService::class)->validateApplicationIdentity(
             $validated['email'],

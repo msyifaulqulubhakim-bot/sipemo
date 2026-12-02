@@ -148,4 +148,37 @@ class ProfileTest extends TestCase
         $reviewerProfile->assertSee('Profile Information');
         $reviewerProfile->assertSee('Update Password');
     }
+
+    public function test_portal_user_profile_hides_update_password_section(): void
+    {
+        $portalPenyusun = User::factory()->create([
+            'is_penyusun' => true,
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
+            'is_active' => true,
+        ]);
+
+        $response = $this->actingAs($portalPenyusun)->get('/profile');
+        $response->assertOk();
+        $response->assertSee('Profile Information');
+        $response->assertDontSee('Update Password');
+    }
+
+    public function test_inactive_user_session_is_rejected_on_dashboard_and_profile(): void
+    {
+        $inactiveUser = User::factory()->create([
+            'is_penyusun' => true,
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($inactiveUser)->get('/dashboard')->assertForbidden();
+        $this->actingAs($inactiveUser)->get('/profile')->assertForbidden();
+        $this->actingAs($inactiveUser)->patch('/profile', [
+            'name' => 'Changed',
+            'email' => $inactiveUser->email,
+        ])->assertForbidden();
+        $this->actingAs($inactiveUser)->delete('/profile', [
+            'password' => 'password',
+        ])->assertForbidden();
+    }
 }

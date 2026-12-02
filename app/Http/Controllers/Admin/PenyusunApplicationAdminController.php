@@ -93,13 +93,23 @@ class PenyusunApplicationAdminController extends Controller
             return back()->with('error', 'Persetujuan pengajuan ditolak: Saat ini belum ada periode penyusunan yang berstatus aktif. Harap buat atau aktifkan periode penyusunan terlebih dahulu.');
         }
 
+        $portalUser = User::where('email', $application->email)->first();
+        if (!$portalUser || !$portalUser->isPortalAuth()) {
+            return back()->with('error', 'Persetujuan pengajuan ditolak: Pendaftar Penyusun harus memiliki akun aktif yang login melalui Portal Kampus (auth_source = portal).');
+        }
+
         $autoRejectedApps = [];
 
         try {
             DB::transaction(function () use ($application, $activePeriode, &$autoRejectedApps) {
+                $lockedUser = User::where('email', $application->email)->lockForUpdate()->first();
+                if (!$lockedUser || !$lockedUser->isPortalAuth()) {
+                    throw new DomainException('Persetujuan pengajuan ditolak: Akun terkait harus memiliki sumber autentikasi Portal Kampus (auth_source = portal).');
+                }
+
                 $passwordPlain = $application->nidn ?: 'Password123!';
 
-                // Cocokkan atau buat akun Penyusun (pertahankan auth_source portal bila sudah ada)
+                // Cocokkan atau update akun Portal Penyusun (pertahankan auth_source portal dan role lain)
                 app(UserIdentityService::class)->resolveOrCreateUserForApplication([
                     'email' => $application->email,
                     'name' => $application->nama_penyusun,

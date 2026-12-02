@@ -170,7 +170,7 @@
                                        class="focus:ring-indigo-500 h-4 w-4 text-indigo-600 border-gray-300 rounded">
                                 <span class="ml-2 text-sm text-gray-700">
                                     Penyusun
-                                    <span class="text-gray-500">(Upload dan kelola modul)</span>
+                                    <span class="text-gray-500">(Upload dan kelola modul - khusus akun Portal)</span>
                                 </span>
                             </label>
                             <label class="flex items-center">
@@ -185,6 +185,9 @@
                                 </span>
                             </label>
                         </div>
+                        @error('is_penyusun')
+                            <p class="mt-2 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
                         <p class="mt-2 text-sm text-gray-500">Pilih minimal satu role untuk user ini.</p>
                     </div>
 
