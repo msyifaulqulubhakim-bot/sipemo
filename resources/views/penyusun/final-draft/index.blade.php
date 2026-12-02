@@ -9,6 +9,25 @@
 @section('content')
 <div class="py-4 sm:py-6">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        @if(session('success'))
+            <div class="mb-4 sm:mb-6 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg">
+                {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="mb-4 sm:mb-6 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
+                {{ session('error') }}
+            </div>
+        @endif
+
+        @if(!empty($reviewerWarning) && !$finalDraft)
+            <div class="mb-4 sm:mb-6 bg-amber-50 border-l-4 border-amber-500 text-amber-900 px-4 py-3 rounded-lg shadow-sm">
+                <p class="font-semibold text-sm">Reviewer Mata Kuliah Belum Ditugaskan</p>
+                <p class="text-xs sm:text-sm mt-1">{{ $reviewerWarning }}</p>
+            </div>
+        @endif
+
         <!-- Info Card -->
         <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-purple-100 mb-4 sm:mb-6">
             <div class="p-4 sm:p-6">

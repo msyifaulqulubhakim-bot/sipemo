@@ -14,6 +14,9 @@ class User extends Authenticatable
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasFactory, Notifiable;
 
+    public const AUTH_SOURCE_PORTAL = 'portal';
+    public const AUTH_SOURCE_LOCAL = 'local';
+
     /**
      * The attributes that are mass assignable.
      *
@@ -22,6 +25,7 @@ class User extends Authenticatable
     protected $fillable = [
         'name',
         'email',
+        'username',
         'nip',
         'nidn',
         'auth_source',
@@ -30,6 +34,7 @@ class User extends Authenticatable
         'is_penyusun',
         'is_lpm',
         'is_reviewer',
+        'is_active',
     ];
 
     /**
@@ -56,7 +61,32 @@ class User extends Authenticatable
             'is_penyusun' => 'boolean',
             'is_lpm' => 'boolean',
             'is_reviewer' => 'boolean',
+            'is_active' => 'boolean',
         ];
+    }
+
+    public function isPortalAuth(): bool
+    {
+        return $this->auth_source === self::AUTH_SOURCE_PORTAL;
+    }
+
+    public function isLocalAuth(): bool
+    {
+        return $this->auth_source === self::AUTH_SOURCE_LOCAL;
+    }
+
+    public function isActiveAccount(): bool
+    {
+        return (bool) ($this->is_active ?? true);
+    }
+
+    public function scopeFindByLoginIdentity($query, string $identity)
+    {
+        return $query->where(function ($q) use ($identity) {
+            $q->where('username', $identity)
+                ->orWhere('nip', $identity)
+                ->orWhere('nidn', $identity);
+        });
     }
 
     /**
@@ -102,7 +132,7 @@ class User extends Authenticatable
 
     public function isActiveReviewer(): bool
     {
-        return (bool) $this->is_reviewer;
+        return (bool) $this->is_reviewer && $this->isActiveAccount();
     }
 
     public function reviewerApplications(): HasMany

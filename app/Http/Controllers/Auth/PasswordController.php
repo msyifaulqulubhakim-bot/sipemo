@@ -15,6 +15,12 @@ class PasswordController extends Controller
      */
     public function update(Request $request): RedirectResponse
     {
+        if ($request->user()->isPortalAuth()) {
+            return back()->withErrors([
+                'current_password' => 'Akun Portal tidak dapat mengubah password lokal di SIPeMo. Silakan ubah password melalui Portal kampus.',
+            ], 'updatePassword');
+        }
+
         $validated = $request->validateWithBag('updatePassword', [
             'current_password' => ['required', 'current_password'],
             'password' => ['required', Password::defaults(), 'confirmed'],

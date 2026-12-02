@@ -10,6 +10,8 @@ use App\Models\Jurusan;
 use App\Models\User;
 use App\Services\NotificationService;
 use App\Services\PeriodeArchivingService;
+use App\Services\UserIdentityService;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -93,30 +95,25 @@ class PenyusunApplicationAdminController extends Controller
 
         $autoRejectedApps = [];
 
-        DB::transaction(function () use ($application, $activePeriode, &$autoRejectedApps) {
-            // Buat atau update user penyusun
-            $passwordPlain = $application->nidn ?: 'Password123!';
+        try {
+            DB::transaction(function () use ($application, $activePeriode, &$autoRejectedApps) {
+                $passwordPlain = $application->nidn ?: 'Password123!';
 
-            $user = User::firstOrCreate(
-                ['email' => $application->email],
-                [
+                // Cocokkan atau buat akun Penyusun (pertahankan auth_source portal bila sudah ada)
+                app(UserIdentityService::class)->resolveOrCreateUserForApplication([
+                    'email' => $application->email,
                     'name' => $application->nama_penyusun,
-                    'password' => Hash::make($passwordPlain),
-                ]
-            );
+                    'nip' => $application->nip,
+                    'nidn' => $application->nidn,
+                    'default_password' => $passwordPlain,
+                ], 'is_penyusun', User::AUTH_SOURCE_PORTAL);
 
-            // Tandai sebagai penyusun
-            if (! $user->is_penyusun) {
-                $user->is_penyusun = true;
-                $user->save();
-            }
-
-            // Setujui aplikasi ini dan hubungkan dengan periode aktif
-            $application->status = 'approved';
-            $application->approved_at = now();
-            $application->validated_by = Auth::id();
-            $application->periode_id = $activePeriode->id;
-            $application->save();
+                // Setujui aplikasi ini dan hubungkan dengan periode aktif
+                $application->status = 'approved';
+                $application->approved_at = now();
+                $application->validated_by = Auth::id();
+                $application->periode_id = $activePeriode->id;
+                $application->save();
 
             // Ambil daftar aplikasi dengan mata kuliah sama sebelum auto-reject
             $sameMkApps = PenyusunApplication::where('mata_kuliah_id', $application->mata_kuliah_id)
@@ -160,6 +157,9 @@ class PenyusunApplicationAdminController extends Controller
                 $autoRejectedApps[] = $app;
             }
         });
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         // Kirim notifikasi email setelah transaksi DB berhasil di-commit
         $notificationService = app(NotificationService::class);
@@ -212,7 +212,7 @@ class PenyusunApplicationAdminController extends Controller
                 $user = User::where('email', $application->email)->first();
                 if ($user) {
                     // Cek apakah user ini hanya penyusun atau juga memiliki role lain
-                    if ($user->is_penyusun && !$user->is_admin && !$user->is_lpm) {
+                    if ($user->is_penyusun && !$user->is_admin && !$user->is_lpm && !$user->is_reviewer) {
                         // Jika hanya penyusun, hapus user
                         $user->delete();
                     } else {

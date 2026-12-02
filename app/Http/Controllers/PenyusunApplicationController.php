@@ -6,6 +6,7 @@ use App\Models\PenyusunApplication;
 use App\Models\Jurusan;
 use App\Models\MataKuliah;
 use App\Rules\EmailNotValidatedByAdmin;
+use App\Services\UserIdentityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -28,7 +29,7 @@ class PenyusunApplicationController extends Controller
         $kampusUser = null;
         if (Auth::check()) {
             $user = Auth::user();
-            if ($user->auth_source === 'kampus_api' || $user->nip || $user->nidn) {
+            if ($user->isPortalAuth() || $user->nip || $user->nidn) {
                 $kampusUser = [
                     'nama' => $user->name,
                     'email' => $user->email,
@@ -50,13 +51,6 @@ class PenyusunApplicationController extends Controller
                 'email', 
                 'max:255',
                 new EmailNotValidatedByAdmin,
-                function ($attribute, $value, $fail) {
-                    $isReviewerUser = \App\Models\User::where('email', $value)->where('is_reviewer', true)->exists();
-                    $hasReviewerApp = \App\Models\ReviewerApplication::where('email', $value)->whereIn('status', ['approved', 'pending'])->exists();
-                    if ($isReviewerUser || $hasReviewerApp) {
-                        $fail('Email sudah terdaftar sebagai Reviewer dan tidak diperbolehkan mendaftar sebagai Penyusun.');
-                    }
-                }
             ],
             'no_wa' => ['required', 'string', 'max:30', 'regex:/^\d+$/'],
             'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
@@ -83,6 +77,15 @@ class PenyusunApplicationController extends Controller
             'setuju_jml_modul' => ['accepted'],
             'setuju_pembiayaan' => ['accepted'],
         ]);
+
+        $identityError = app(UserIdentityService::class)->validateApplicationIdentity(
+            $validated['email'],
+            $validated['nip'] ?? null,
+            $validated['nidn']
+        );
+        if ($identityError !== null) {
+            return back()->withErrors(['nidn' => $identityError])->withInput();
+        }
 
         // Jika ada NIP, anggap pendaftar ASN. Validasi bisnis: NIP wajib bila ASN.
         // Catatan: penentuan ASN tidak otomatis, diasumsikan oleh admin saat review jika perlu.

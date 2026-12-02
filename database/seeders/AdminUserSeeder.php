@@ -17,8 +17,11 @@ class AdminUserSeeder extends Seeder
             ['email' => 'uptpjj@uinssc.ac.id'],
             [
                 'name' => 'Administrator',
+                'username' => 'admin_pjj',
+                'auth_source' => User::AUTH_SOURCE_LOCAL,
                 'password' => 'uptpjj123456',
                 'is_admin' => true,
+                'is_active' => true,
             ]
         );
         

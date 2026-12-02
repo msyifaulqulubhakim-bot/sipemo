@@ -4,6 +4,7 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -15,31 +16,62 @@ class AuthenticationTest extends TestCase
         $response = $this->get('/login');
 
         $response->assertStatus(200);
+        $response->assertSee('Username Portal (NIP/NIDN) atau Username Internal');
+        $response->assertSee('MASUK');
     }
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
-        $user = User::factory()->create();
+        Http::fake();
+        $user = User::factory()->create([
+            'username' => 'admin_uji_' . uniqid(),
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+            'is_active' => true,
+        ]);
 
         $response = $this->post('/login', [
-            'email' => $user->email,
+            'identity' => $user->username,
             'password' => 'password',
         ]);
 
         $this->assertAuthenticated();
         $response->assertRedirect(route('dashboard', absolute: false));
+        Http::assertNothingSent();
     }
 
     public function test_users_can_not_authenticate_with_invalid_password(): void
     {
-        $user = User::factory()->create();
+        Http::fake();
+        $user = User::factory()->create([
+            'username' => 'local_uji_' . uniqid(),
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+        ]);
 
         $this->post('/login', [
-            'email' => $user->email,
+            'identity' => $user->username,
             'password' => 'wrong-password',
         ]);
 
         $this->assertGuest();
+        Http::assertNothingSent();
+    }
+
+    public function test_email_cannot_be_used_as_login_identity(): void
+    {
+        Http::fake();
+        $user = User::factory()->create([
+            'username' => 'user_no_email_' . uniqid(),
+            'auth_source' => User::AUTH_SOURCE_LOCAL,
+        ]);
+
+        $response = $this->post('/login', [
+            'identity' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertGuest();
+        $response->assertSessionHasErrors('identity');
+        Http::assertNothingSent();
     }
 
     public function test_users_can_logout(): void

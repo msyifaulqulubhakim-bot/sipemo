@@ -88,74 +88,144 @@ class KampusAuthService
     }
 
     /**
+     * Autentikasi akun Portal yang sudah ada di database SIPeMo tanpa mengubah role atau auth_source.
+     */
+    public function authenticateExistingPortalUser(User $expectedUser, string $username, string $password): User
+    {
+        $token = $this->loginPortal($username, $password);
+
+        try {
+            $profile = $this->getProfile($token);
+        } finally {
+            $this->logoutPortal($token);
+        }
+
+        return $this->syncExistingPortalUser($expectedUser, $username, $profile);
+    }
+
+    /**
+     * Sinkronisasi profil ke akun Portal yang sudah ada secara aman (tanpa duplikasi atau alih kepemilikan akun).
+     */
+    public function syncExistingPortalUser(User $user, string $username, array $profile): User
+    {
+        if (! $user->isPortalAuth()) {
+            throw new RuntimeException('Akun ini tidak terdaftar sebagai akun Portal.');
+        }
+
+        if (! $user->isActiveAccount()) {
+            throw new RuntimeException('Akun ini sedang dinonaktifkan.');
+        }
+
+        $nip = trim((string) ($profile['nip'] ?? $profile['username'] ?? $username));
+        $nidn = isset($profile['nidn']) ? trim((string) $profile['nidn']) : null;
+        $name = trim((string) ($profile['nama'] ?? $profile['name'] ?? $user->name));
+        $email = isset($profile['email']) ? trim((string) $profile['email']) : null;
+
+        // Pastikan identitas profil dari Portal tidak bentrok dengan akun lain di SIPeMo.
+        $conflict = User::query()
+            ->where('id', '!=', $user->id)
+            ->where(function ($query) use ($nip, $nidn, $email) {
+                if ($nip !== '') {
+                    $query->where('nip', $nip);
+                }
+                if (! empty($nidn)) {
+                    $query->orWhere('nidn', $nidn);
+                }
+                if (! empty($email)) {
+                    $query->orWhere('email', $email);
+                }
+            })
+            ->exists();
+
+        if ($conflict) {
+            throw new RuntimeException('Konflik identitas akun Portal dengan pengguna lain.');
+        }
+
+        $updated = false;
+
+        if (empty($user->nip) && $nip !== '') {
+            $user->nip = $nip;
+            $updated = true;
+        }
+
+        if (empty($user->nidn) && ! empty($nidn)) {
+            $user->nidn = $nidn;
+            $updated = true;
+        }
+
+        if ($name !== '' && $user->name !== $name) {
+            $user->name = $name;
+            $updated = true;
+        }
+
+        if ($updated) {
+            $user->save();
+        }
+
+        return $user;
+    }
+
+    /**
      * Mencocokkan atau membuat user lokal di SIPeMo tanpa mengubah role eksisting.
      */
     public function syncUserFromProfile(string $username, array $profile): User
     {
-        $nip = $profile['nip'] ?? $profile['username'] ?? $username;
-        $nidn = $profile['nidn'] ?? null;
-        $name = $profile['nama'] ?? $profile['name'] ?? $username;
-        $email = $profile['email'] ?? null;
+        $nip = trim((string) ($profile['nip'] ?? $profile['username'] ?? $username));
+        $nidn = isset($profile['nidn']) ? trim((string) $profile['nidn']) : null;
+        $name = trim((string) ($profile['nama'] ?? $profile['name'] ?? $username));
+        $email = isset($profile['email']) ? trim((string) $profile['email']) : null;
 
         // Jika email kosong dari API, gunakan format fallback standar kampus
         if (empty($email)) {
             $email = Str::lower($username) . '@uinssc.ac.id';
         }
 
-        // Cari pengguna eksisting berdasarkan NIP atau Email
-        $user = User::where(function ($query) use ($nip, $email) {
-            if (! empty($nip)) {
-                $query->where('nip', $nip);
-            }
-            if (! empty($email)) {
-                $query->orWhere('email', $email);
-            }
-        })->first();
+        // Cari pengguna eksisting berdasarkan NIP, NIDN, atau Email
+        $matches = User::query()
+            ->where(function ($query) use ($nip, $nidn, $email) {
+                $hasCondition = false;
+                if ($nip !== '') {
+                    $query->where('nip', $nip);
+                    $hasCondition = true;
+                }
+                if (! empty($nidn)) {
+                    $hasCondition ? $query->orWhere('nidn', $nidn) : $query->where('nidn', $nidn);
+                    $hasCondition = true;
+                }
+                if (! empty($email)) {
+                    $hasCondition ? $query->orWhere('email', $email) : $query->where('email', $email);
+                }
+            })
+            ->get();
 
-        if ($user) {
-            // Update identitas profil jika sebelumnya kosong
-            $updated = false;
-
-            if (empty($user->nip) && ! empty($nip)) {
-                $user->nip = $nip;
-                $updated = true;
-            }
-
-            if (empty($user->nidn) && ! empty($nidn)) {
-                $user->nidn = $nidn;
-                $updated = true;
-            }
-
-            if (! empty($name) && $user->name !== $name) {
-                $user->name = $name;
-                $updated = true;
-            }
-
-            // Tandai auth source kampus jika sebelumnya default
-            if ($user->auth_source === 'local' && ! $user->is_admin && ! $user->is_lpm) {
-                $user->auth_source = 'kampus_api';
-                $updated = true;
-            }
-
-            if ($updated) {
-                $user->save();
-            }
-
-            return $user;
+        if ($matches->count() > 1) {
+            throw new RuntimeException('Terdeteksi konflik identitas akun Portal pada lebih dari satu pengguna.');
         }
 
-        // Buat akun baru pengguna kampus dengan status default (bukan penyusun/reviewer/admin/lpm)
+        if ($matches->count() === 1) {
+            $user = $matches->first();
+
+            // Jangan pernah menimpa akun local (Admin, LPM, atau Reviewer lokal) menjadi akun portal.
+            if (! $user->isPortalAuth()) {
+                throw new RuntimeException('Akun dengan identitas tersebut terdaftar sebagai akun lokal.');
+            }
+
+            return $this->syncExistingPortalUser($user, $username, $profile);
+        }
+
+        // Buat akun baru pengguna portal dengan status default (bukan penyusun/reviewer/admin/lpm)
         return User::create([
             'name' => $name,
             'email' => $email,
-            'nip' => $nip,
-            'nidn' => $nidn,
-            'auth_source' => 'kampus_api',
+            'nip' => $nip !== '' ? $nip : null,
+            'nidn' => ! empty($nidn) ? $nidn : null,
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
             'password' => Hash::make(Str::random(32)),
             'is_admin' => false,
             'is_penyusun' => false,
             'is_lpm' => false,
             'is_reviewer' => false,
+            'is_active' => true,
         ]);
     }
 }

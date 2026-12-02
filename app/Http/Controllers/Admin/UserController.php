@@ -5,9 +5,12 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\ReviewerApplication;
 use App\Models\User;
+use App\Services\UserIdentityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
@@ -25,15 +28,45 @@ class UserController extends Controller
 
     public function store(Request $request)
     {
+        $authSource = $request->input('auth_source', User::AUTH_SOURCE_LOCAL);
+
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
-            'password' => 'required|string|min:8|confirmed',
+            'username' => ['nullable', 'string', 'max:100', 'regex:/^[a-zA-Z0-9._-]+$/'],
+            'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
+            'nidn' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
+            'auth_source' => ['nullable', Rule::in([User::AUTH_SOURCE_LOCAL, User::AUTH_SOURCE_PORTAL])],
+            'password' => $authSource === User::AUTH_SOURCE_PORTAL
+                ? 'nullable|string|min:8|confirmed'
+                : 'required|string|min:8|confirmed',
             'is_admin' => 'boolean',
             'is_penyusun' => 'boolean',
             'is_lpm' => 'boolean',
             'is_reviewer' => 'boolean',
+            'is_active' => 'boolean',
+        ], [
+            'username.regex' => 'Username internal hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.',
         ]);
+
+        $username = $this->normalizeNullable($request->input('username'));
+        $nip = $this->normalizeNullable($request->input('nip'));
+        $nidn = $this->normalizeNullable($request->input('nidn'));
+
+        if ($username === null && $nip === null && $nidn === null) {
+            return redirect()->back()
+                ->withErrors([
+                    'username' => 'Minimal satu identitas login (Username Internal, NIP, atau NIDN) wajib diisi.',
+                ])
+                ->withInput();
+        }
+
+        $identityConflict = app(UserIdentityService::class)->validateIdentityAvailability($username, $nip, $nidn);
+        if ($identityConflict !== null) {
+            return redirect()->back()
+                ->withErrors(['username' => $identityConflict])
+                ->withInput();
+        }
 
         $wantsReviewer = $request->boolean('is_reviewer');
         if ($wantsReviewer) {
@@ -51,14 +84,23 @@ class UserController extends Controller
         }
 
         try {
+            $passwordPlain = $request->filled('password')
+                ? $request->password
+                : Str::random(32);
+
             $user = User::create([
                 'name' => $request->name,
                 'email' => $request->email,
-                'password' => Hash::make($request->password),
+                'username' => $username,
+                'nip' => $nip,
+                'nidn' => $nidn,
+                'auth_source' => $authSource,
+                'password' => Hash::make($passwordPlain),
                 'is_admin' => $request->has('is_admin'),
                 'is_penyusun' => $request->has('is_penyusun'),
                 'is_lpm' => $request->has('is_lpm'),
                 'is_reviewer' => $wantsReviewer,
+                'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
             ]);
 
             Log::info('User created by admin', [
@@ -100,23 +142,59 @@ class UserController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'username' => ['nullable', 'string', 'max:100', 'regex:/^[a-zA-Z0-9._-]+$/'],
+            'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
+            'nidn' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
+            'auth_source' => ['nullable', Rule::in([User::AUTH_SOURCE_LOCAL, User::AUTH_SOURCE_PORTAL])],
             'password' => 'nullable|string|min:8|confirmed',
             'is_admin' => 'boolean',
             'is_penyusun' => 'boolean',
             'is_lpm' => 'boolean',
             'is_reviewer' => 'boolean',
+            'is_active' => 'boolean',
+        ], [
+            'username.regex' => 'Username internal hanya boleh berisi huruf, angka, titik, garis bawah, atau tanda hubung.',
         ]);
 
+        $username = $request->exists('username') ? $this->normalizeNullable($request->input('username')) : $user->username;
+        $nip = $request->exists('nip') ? $this->normalizeNullable($request->input('nip')) : $user->nip;
+        $nidn = $request->exists('nidn') ? $this->normalizeNullable($request->input('nidn')) : $user->nidn;
+
+        if (($request->exists('username') || $request->exists('nip') || $request->exists('nidn'))
+            && $username === null && $nip === null && $nidn === null) {
+            return redirect()->back()
+                ->withErrors([
+                    'username' => 'Minimal satu identitas login (Username Internal, NIP, atau NIDN) wajib dimiliki user.',
+                ])
+                ->withInput();
+        }
+
+        $identityConflict = app(UserIdentityService::class)->validateIdentityAvailability($username, $nip, $nidn, $user->id);
+        if ($identityConflict !== null) {
+            return redirect()->back()
+                ->withErrors(['username' => $identityConflict])
+                ->withInput();
+        }
+
         $wantsAdmin = $request->boolean('is_admin');
-        if ($user->is_admin && !$wantsAdmin) {
+        $wantsActive = $request->has('is_active') ? $request->boolean('is_active') : $user->isActiveAccount();
+
+        if ($user->id === auth()->id() && !$wantsActive) {
+            return redirect()->back()
+                ->withErrors(['is_active' => 'Anda tidak dapat menonaktifkan akun Anda sendiri.'])
+                ->withInput();
+        }
+
+        if ($user->is_admin && (!$wantsAdmin || !$wantsActive)) {
             $otherAdminCount = User::where('is_admin', true)
+                ->where('is_active', true)
                 ->where('id', '!=', $user->id)
                 ->count();
 
             if ($otherAdminCount === 0) {
                 return redirect()->back()
                     ->withErrors([
-                        'is_admin' => 'Tidak dapat menghapus role Admin dari akun Admin terakhir.',
+                        'is_admin' => 'Tidak dapat menghapus role atau menonaktifkan akun Admin aktif terakhir.',
                     ])
                     ->withInput();
             }
@@ -141,10 +219,15 @@ class UserController extends Controller
             $updateData = [
                 'name' => $request->name,
                 'email' => $request->email,
+                'username' => $username,
+                'nip' => $nip,
+                'nidn' => $nidn,
+                'auth_source' => $request->input('auth_source', $user->auth_source ?: User::AUTH_SOURCE_LOCAL),
                 'is_admin' => $wantsAdmin,
                 'is_penyusun' => $request->has('is_penyusun'),
                 'is_lpm' => $request->has('is_lpm'),
                 'is_reviewer' => $wantsReviewer,
+                'is_active' => $wantsActive,
             ];
 
             if ($request->filled('password')) {
@@ -208,5 +291,11 @@ class UserController extends Controller
             return redirect()->back()
                 ->with('error', 'Terjadi kesalahan saat menghapus user: ' . $e->getMessage());
         }
+    }
+
+    private function normalizeNullable(?string $value): ?string
+    {
+        $trimmed = $value !== null ? trim($value) : '';
+        return $trimmed === '' ? null : $trimmed;
     }
 }

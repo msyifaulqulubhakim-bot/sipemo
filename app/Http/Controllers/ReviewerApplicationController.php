@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ReviewerApplication;
+use App\Services\UserIdentityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -23,17 +24,15 @@ class ReviewerApplicationController extends Controller
                 'email',
                 'max:255',
                 'unique:reviewer_applications,email',
-                function ($attribute, $value, $fail) {
-                    $isPenyusunUser = \App\Models\User::where('email', $value)->where('is_penyusun', true)->exists();
-                    $hasPenyusunApp = \App\Models\PenyusunApplication::where('email', $value)->whereIn('status', ['approved', 'pending'])->exists();
-                    
-                    if ($isPenyusunUser || $hasPenyusunApp) {
-                        $fail('Email sudah terdaftar sebagai Penyusun Modul dan tidak diperbolehkan mendaftar sebagai Reviewer.');
-                    }
-                }
             ],
             'no_wa' => ['required', 'string', 'max:30', 'regex:/^\d+$/'],
-            'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
+            'nip' => [
+                Rule::requiredIf(fn () => $request->boolean('is_asn')),
+                'nullable',
+                'string',
+                'max:32',
+                'regex:/^\d+$/',
+            ],
             'nidn' => ['required', 'string', 'max:32', 'regex:/^\d+$/'],
             'sertifikasi' => [
                 'required',
@@ -43,6 +42,15 @@ class ReviewerApplicationController extends Controller
             ],
             'setuju_informasi' => ['accepted'],
         ]);
+
+        $identityError = app(UserIdentityService::class)->validateApplicationIdentity(
+            $validated['email'],
+            $validated['nip'] ?? null,
+            $validated['nidn']
+        );
+        if ($identityError !== null) {
+            return back()->withErrors(['nidn' => $identityError])->withInput();
+        }
 
         $path = null;
         $fileName = null;

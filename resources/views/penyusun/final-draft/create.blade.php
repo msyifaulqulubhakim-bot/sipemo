@@ -9,6 +9,36 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-3xl mx-auto sm:px-6 lg:px-8">
+        @if(session('success'))
+        <div class="mb-6 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-lg">
+            {{ session('success') }}
+        </div>
+        @endif
+
+        @if(session('error') && session('error') !== ($reviewerWarning ?? null))
+        <div class="mb-6 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
+            {{ session('error') }}
+        </div>
+        @endif
+
+        @if($errors->any())
+        <div class="mb-6 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
+            <p class="font-medium mb-1">Upload gagal, periksa input berikut:</p>
+            <ul class="list-disc list-inside text-sm space-y-1">
+                @foreach($errors->all() as $error)
+                <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </div>
+        @endif
+
+        @if(!empty($reviewerWarning))
+        <div class="mb-6 bg-amber-50 border-l-4 border-amber-500 text-amber-900 px-4 py-3 rounded-lg shadow-sm">
+            <p class="font-semibold text-sm">Final Draft Belum Dapat Diajukan</p>
+            <p class="text-sm mt-1">{{ $reviewerWarning }}</p>
+        </div>
+        @endif
+
         <!-- Info Card -->
         <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-purple-100 mb-6">
             <div class="p-6">
@@ -124,8 +154,9 @@
                             Batal
                         </a>
                         <button type="submit"
-                            class="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-                            id="submitBtn">
+                            class="inline-flex items-center px-4 py-2 border border-transparent shadow-sm text-sm font-medium rounded-md text-white {{ !empty($reviewerWarning) ? 'bg-gray-400 cursor-not-allowed' : 'bg-purple-600 hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500' }}"
+                            id="submitBtn"
+                            @disabled(!empty($reviewerWarning))>
                             <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
                             </svg>

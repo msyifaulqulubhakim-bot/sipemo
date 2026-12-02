@@ -43,7 +43,10 @@ class FinalDraftController extends Controller
             ->with(['mataKuliah', 'lpmValidator', 'reviews', 'versions', 'penyusunApplication.periode'])
             ->first();
 
-        return view('penyusun.final-draft.index', compact('application', 'finalDraft'));
+        $mataKuliah = $this->resolveMataKuliah($application);
+        $reviewerWarning = $finalDraft ? null : $this->getReviewerReadinessError($mataKuliah, null);
+
+        return view('penyusun.final-draft.index', compact('application', 'finalDraft', 'reviewerWarning'));
     }
 
     public function create()
@@ -80,10 +83,11 @@ class FinalDraftController extends Controller
                 ->with('error', 'Final draft sudah pernah diupload dan masih dalam proses validasi.');
         }
 
-        // Ambil mata kuliah untuk aplikasi ini
-        $mataKuliah = MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
+        // Ambil mata kuliah untuk aplikasi ini (prioritaskan mata_kuliah_id)
+        $mataKuliah = $this->resolveMataKuliah($application);
+        $reviewerWarning = $this->getReviewerReadinessError($mataKuliah, $existingFinalDraft);
 
-        return view('penyusun.final-draft.create', compact('application', 'mataKuliah', 'existingFinalDraft'));
+        return view('penyusun.final-draft.create', compact('application', 'mataKuliah', 'existingFinalDraft', 'reviewerWarning'));
     }
 
     public function store(Request $request)
@@ -202,9 +206,11 @@ class FinalDraftController extends Controller
                 ->withInput();
         }
 
+        $filePath = null;
+
         try {
-            // Ambil mata kuliah
-            $mataKuliah = MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
+            // Ambil mata kuliah (prioritaskan mata_kuliah_id)
+            $mataKuliah = $this->resolveMataKuliah($application);
 
             if (!$mataKuliah) {
                 if ($request->ajax()) {
@@ -214,7 +220,28 @@ class FinalDraftController extends Controller
                     ], 404);
                 }
                 return redirect()->back()
-                    ->with('error', 'Mata kuliah tidak ditemukan.');
+                    ->with('error', 'Mata kuliah tidak ditemukan.')
+                    ->withInput();
+            }
+
+            // Pastikan mata kuliah sudah memiliki reviewer sebelum menyimpan file ke storage
+            $reviewerError = $this->getReviewerReadinessError($mataKuliah, $existingFinalDraft);
+            if ($reviewerError !== null) {
+                Log::warning('Final draft upload ditolak karena reviewer belum ditugaskan', [
+                    'penyusun_application_id' => $application->id,
+                    'mata_kuliah_id' => $mataKuliah->id,
+                    'mata_kuliah' => $mataKuliah->nama_mata_kuliah,
+                ]);
+
+                if ($request->ajax()) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => $reviewerError
+                    ], 422);
+                }
+                return redirect()->back()
+                    ->with('error', $reviewerError)
+                    ->withInput();
             }
 
             // Upload file dengan format: FinalDraft_nama penyusun_tanggal-bulan-tahun
@@ -307,6 +334,14 @@ class FinalDraftController extends Controller
                 ->with('success', $successMessage);
                 
         } catch (\DomainException $e) {
+            if ($filePath && Storage::disk('public')->exists($filePath)) {
+                Storage::disk('public')->delete($filePath);
+            }
+
+            Log::warning('Domain error upload final draft: ' . $e->getMessage(), [
+                'penyusun_application_id' => $application->id,
+            ]);
+
             if ($request->ajax()) {
                 return response()->json([
                     'success' => false,
@@ -318,6 +353,10 @@ class FinalDraftController extends Controller
                 ->with('error', $e->getMessage())
                 ->withInput();
         } catch (\Exception $e) {
+            if ($filePath && Storage::disk('public')->exists($filePath)) {
+                Storage::disk('public')->delete($filePath);
+            }
+
             Log::error('Error upload final draft: ' . $e->getMessage(), [
                 'file' => $e->getFile(),
                 'line' => $e->getLine(),
@@ -332,7 +371,8 @@ class FinalDraftController extends Controller
             }
             
             return redirect()->back()
-                ->with('error', 'Terjadi kesalahan saat mengupload final draft: ' . $e->getMessage());
+                ->with('error', 'Terjadi kesalahan saat mengupload final draft: ' . $e->getMessage())
+                ->withInput();
         }
     }
 
@@ -391,5 +431,41 @@ class FinalDraftController extends Controller
             ->count();
 
         return $moduls >= 4; // Minimal 4 modul harus sudah approved
+    }
+
+    /**
+     * Resolve MataKuliah untuk pengajuan penyusun dengan memprioritaskan mata_kuliah_id.
+     */
+    private function resolveMataKuliah(PenyusunApplication $application): ?MataKuliah
+    {
+        if ($application->mata_kuliah_id) {
+            $byId = MataKuliah::find($application->mata_kuliah_id);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        return MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
+    }
+
+    /**
+     * Pastikan mata kuliah memiliki minimal satu Reviewer aktif sebelum Final Draft baru diajukan.
+     */
+    private function getReviewerReadinessError(?MataKuliah $mataKuliah, ?FinalDraft $existingFinalDraft): ?string
+    {
+        if (!$mataKuliah) {
+            return 'Data mata kuliah tidak ditemukan. Silakan hubungi Admin.';
+        }
+
+        if ($existingFinalDraft && $existingFinalDraft->reviews()->exists()) {
+            return null;
+        }
+
+        $reviewers = app(FinalDraftReviewService::class)->resolveAssignedReviewers($mataKuliah);
+        if ($reviewers->isEmpty()) {
+            return 'Mata kuliah "' . $mataKuliah->nama_mata_kuliah . '" belum memiliki Reviewer yang ditugaskan. Hubungi Admin untuk menugaskan minimal satu Reviewer sebelum mengupload Final Draft.';
+        }
+
+        return null;
     }
 }

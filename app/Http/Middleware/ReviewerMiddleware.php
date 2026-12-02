@@ -16,7 +16,7 @@ class ReviewerMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
-        if (!$user || !$user->is_reviewer) {
+        if (!$user || !$user->isActiveAccount() || !$user->is_reviewer) {
             abort(403, 'Akses ditolak. Halaman ini hanya untuk Reviewer.');
         }
 

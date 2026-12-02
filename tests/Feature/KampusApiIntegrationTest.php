@@ -109,16 +109,19 @@ class KampusApiIntegrationTest extends TestCase
     {
         $response = $this->get('/login');
         $response->assertStatus(200);
-        $response->assertSee('login/kampus');
+        $response->assertSee('Username Portal (NIP/NIDN) atau Username Internal');
+        $response->assertSee('MASUK');
+        $response->assertSee(route('penyusun.apply.create'));
+        $response->assertSee(route('reviewer.apply.create'));
     }
 
     public function test_login_kampus_berhasil_dan_membuat_sesi_pengguna(): void
     {
         $this->fakeLoginSuccess();
 
-        $response = $this->post(route('login.kampus'), [
-            'kampus_username' => '198501012010011001',
-            'kampus_password' => 'secret123',
+        $response = $this->post(route('login'), [
+            'identity' => '198501012010011001',
+            'password' => 'secret123',
         ]);
 
         $this->assertAuthenticated();
@@ -126,7 +129,7 @@ class KampusApiIntegrationTest extends TestCase
             'email' => 'dosen.penguji@uinssc.ac.id',
             'nip' => '198501012010011001',
             'nidn' => '2001018501',
-            'auth_source' => 'kampus_api',
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
         ]);
     }
 
@@ -134,60 +137,68 @@ class KampusApiIntegrationTest extends TestCase
     {
         $this->fakeLoginFailed();
 
-        $response = $this->post(route('login.kampus'), [
-            'kampus_username' => '123456789',
-            'kampus_password' => 'salah',
+        $response = $this->post(route('login'), [
+            'identity' => '123456789',
+            'password' => 'salah',
         ]);
 
         $this->assertGuest();
-        $response->assertSessionHasErrors('kampus_username');
+        $response->assertSessionHasErrors('identity');
+        $this->assertDatabaseMissing('users', ['nip' => '123456789']);
+        $this->assertDatabaseMissing('users', ['nidn' => '123456789']);
     }
 
     public function test_login_kampus_tanpa_username_ditolak_validasi_lokal(): void
     {
-        $response = $this->post(route('login.kampus'), [
-            'kampus_username' => '',
-            'kampus_password' => 'secret123',
+        $response = $this->post(route('login'), [
+            'identity' => '',
+            'password' => 'secret123',
         ]);
 
         $this->assertGuest();
-        $response->assertSessionHasErrors('kampus_username');
+        $response->assertSessionHasErrors('identity');
     }
 
     public function test_login_kampus_tidak_mengubah_role_admin_yang_sudah_ada(): void
     {
         $this->fakeLoginSuccess();
 
-        // Buat user admin lokal dengan email yang sama dengan data profil kampus
-        $adminUser = User::factory()->create([
+        // Akun portal yang sudah memiliki role eksisting tidak kehilangan rolenya saat sinkronisasi.
+        $portalUser = User::factory()->create([
             'email' => 'dosen.penguji@uinssc.ac.id',
-            'is_admin' => true,
-            'is_penyusun' => false,
+            'nip' => '198501012010011001',
+            'nidn' => '2001018501',
+            'username' => null,
+            'auth_source' => User::AUTH_SOURCE_PORTAL,
+            'is_admin' => false,
+            'is_penyusun' => true,
             'is_lpm' => false,
             'is_reviewer' => false,
         ]);
 
-        $this->post(route('login.kampus'), [
-            'kampus_username' => '198501012010011001',
-            'kampus_password' => 'secret123',
+        $this->post(route('login'), [
+            'identity' => '198501012010011001',
+            'password' => 'secret123',
         ]);
 
-        $adminUser->refresh();
-        $this->assertTrue((bool) $adminUser->is_admin, 'Role admin tidak boleh berubah setelah sinkronisasi login kampus');
-        $this->assertFalse((bool) $adminUser->is_penyusun);
+        $this->assertAuthenticatedAs($portalUser);
+        $portalUser->refresh();
+        $this->assertTrue((bool) $portalUser->is_penyusun, 'Role penyusun tidak boleh berubah setelah sinkronisasi login portal');
+        $this->assertEquals(User::AUTH_SOURCE_PORTAL, $portalUser->auth_source);
     }
 
     public function test_user_baru_dari_kampus_tidak_otomatis_mendapat_role_penyusun(): void
     {
         $this->fakeLoginSuccess();
 
-        $this->post(route('login.kampus'), [
-            'kampus_username' => '198501012010011001',
-            'kampus_password' => 'secret123',
+        $this->post(route('login'), [
+            'identity' => '198501012010011001',
+            'password' => 'secret123',
         ]);
 
         $user = User::where('email', 'dosen.penguji@uinssc.ac.id')->first();
         $this->assertNotNull($user);
+        $this->assertEquals(User::AUTH_SOURCE_PORTAL, $user->auth_source);
         $this->assertFalse((bool) $user->is_penyusun, 'User baru kampus tidak boleh otomatis jadi penyusun');
         $this->assertFalse((bool) $user->is_admin, 'User baru kampus tidak boleh otomatis jadi admin');
         $this->assertFalse((bool) $user->is_lpm, 'User baru kampus tidak boleh otomatis jadi lpm');
@@ -199,7 +210,7 @@ class KampusApiIntegrationTest extends TestCase
         $this->fakeLoginSuccess();
 
         // Login pertama
-        $this->post(route('login.kampus'), ['kampus_username' => '198501012010011001', 'kampus_password' => 'secret123']);
+        $this->post(route('login'), ['identity' => '198501012010011001', 'password' => 'secret123']);
         $this->assertAuthenticated();
         auth()->logout();
 
@@ -207,7 +218,7 @@ class KampusApiIntegrationTest extends TestCase
 
         // Login kedua
         $this->fakeLoginSuccess();
-        $this->post(route('login.kampus'), ['kampus_username' => '198501012010011001', 'kampus_password' => 'secret123']);
+        $this->post(route('login'), ['identity' => '198501012010011001', 'password' => 'secret123']);
         $this->assertAuthenticated();
 
         $countAfter = User::where('email', 'dosen.penguji@uinssc.ac.id')->count();

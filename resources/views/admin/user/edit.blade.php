@@ -50,6 +50,80 @@
                         @enderror
                     </div>
 
+                    <!-- Identitas Login & Sumber Autentikasi -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                        <div>
+                            <label for="username" class="block text-sm font-medium text-gray-700 mb-2">
+                                Username Internal (Admin PJJ / LPM)
+                            </label>
+                            <input type="text"
+                                   name="username"
+                                   id="username"
+                                   value="{{ old('username', $user->username) }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('username') border-red-300 @enderror"
+                                   placeholder="Contoh: admin_pjj atau lpm">
+                            @error('username')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="auth_source" class="block text-sm font-medium text-gray-700 mb-2">
+                                Sumber Autentikasi <span class="text-red-500">*</span>
+                            </label>
+                            <select name="auth_source" id="auth_source" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                                <option value="local" {{ old('auth_source', $user->auth_source) === 'local' ? 'selected' : '' }}>Lokal (Password SIPeMo)</option>
+                                <option value="portal" {{ old('auth_source', $user->auth_source) === 'portal' ? 'selected' : '' }}>Portal Kampus</option>
+                            </select>
+                            @error('auth_source')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="nip" class="block text-sm font-medium text-gray-700 mb-2">
+                                NIP
+                            </label>
+                            <input type="text"
+                                   name="nip"
+                                   id="nip"
+                                   value="{{ old('nip', $user->nip) }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('nip') border-red-300 @enderror"
+                                   placeholder="Angka NIP">
+                            @error('nip')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="nidn" class="block text-sm font-medium text-gray-700 mb-2">
+                                NIDN
+                            </label>
+                            <input type="text"
+                                   name="nidn"
+                                   id="nidn"
+                                   value="{{ old('nidn', $user->nidn) }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('nidn') border-red-300 @enderror"
+                                   placeholder="Angka NIDN">
+                            @error('nidn')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    </div>
+
+                    <!-- Status Aktif -->
+                    <div class="mb-6">
+                        <input type="hidden" name="is_active" value="0">
+                        <label class="flex items-center">
+                            <input type="checkbox"
+                                   name="is_active"
+                                   value="1"
+                                   {{ old('is_active', $user->isActiveAccount() ? '1' : '0') == '1' ? 'checked' : '' }}
+                                   class="focus:ring-indigo-500 h-4 w-4 text-indigo-600 border-gray-300 rounded">
+                            <span class="ml-2 text-sm text-gray-700 font-medium">Akun Aktif (Dapat Login)</span>
+                        </label>
+                        @error('is_active')
+                            <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                        @enderror
+                    </div>
+
                     <!-- Password -->
                     <div class="mb-6">
                         <label for="password" class="block text-sm font-medium text-gray-700 mb-2">

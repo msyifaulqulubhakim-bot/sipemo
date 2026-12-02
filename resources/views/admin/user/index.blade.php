@@ -9,6 +9,18 @@
 @section('content')
 <div class="py-6">
     <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        @if(session('success'))
+            <div class="mb-4 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded">
+                {{ session('success') }}
+            </div>
+        @endif
+
+        @if(session('error'))
+            <div class="mb-4 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded">
+                {{ session('error') }}
+            </div>
+        @endif
+
         <!-- Header -->
         <div class="flex items-center justify-between mb-6">
             <h3 class="text-lg font-medium text-gray-900">Daftar User</h3>
@@ -36,7 +48,10 @@
                                         Email
                                     </th>
                                     <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Role
+                                        Identitas Login &amp; Sumber
+                                    </th>
+                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                                        Role &amp; Status
                                     </th>
                                     <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                                         Dibuat
@@ -55,8 +70,30 @@
                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
                                             {{ $user->email }}
                                         </td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-xs text-gray-600">
+                                            @if($user->username)
+                                                <div><strong>Username:</strong> {{ $user->username }}</div>
+                                            @endif
+                                            @if($user->nip)
+                                                <div><strong>NIP:</strong> {{ $user->nip }}</div>
+                                            @endif
+                                            @if($user->nidn)
+                                                <div><strong>NIDN:</strong> {{ $user->nidn }}</div>
+                                            @endif
+                                            @if(!$user->username && !$user->nip && !$user->nidn)
+                                                <div class="text-amber-600">Belum ada identitas</div>
+                                            @endif
+                                            <span class="inline-flex mt-1 items-center px-2 py-0.5 rounded text-[10px] font-medium {{ $user->isPortalAuth() ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700' }}">
+                                                {{ $user->isPortalAuth() ? 'Portal' : 'Lokal' }}
+                                            </span>
+                                        </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             <div class="flex flex-wrap gap-1">
+                                                @if(!$user->isActiveAccount())
+                                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
+                                                        Nonaktif
+                                                    </span>
+                                                @endif
                                                 @if($user->is_admin)
                                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-red-100 text-red-800">
                                                         Admin

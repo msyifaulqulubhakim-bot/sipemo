@@ -8,6 +8,8 @@ use App\Models\MataKuliah;
 use App\Models\Jurusan;
 use App\Models\User;
 use App\Services\NotificationService;
+use App\Services\UserIdentityService;
+use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -75,15 +77,6 @@ class ReviewerApplicationAdminController extends Controller
 
     public function approve(Request $request, ReviewerApplication $application)
     {
-        // Validasi: reviewer tidak boleh dari penyusun
-        $email = $application->email;
-        $isPenyusunUser = User::where('email', $email)->where('is_penyusun', true)->exists();
-        $hasPenyusunApp = \App\Models\PenyusunApplication::where('email', $email)->whereIn('status', ['approved', 'pending'])->exists();
-        
-        if ($isPenyusunUser || $hasPenyusunApp) {
-            return back()->with('error', 'Pendaftar ini terdaftar sebagai Penyusun Modul dan tidak diperbolehkan menjadi Reviewer.');
-        }
-
         $request->validate([
             'mata_kuliah_ids' => 'nullable|array',
             'mata_kuliah_ids.*' => 'exists:mata_kuliahs,id',
@@ -98,23 +91,19 @@ class ReviewerApplicationAdminController extends Controller
                 ->toArray();
         }
 
-        DB::transaction(function () use ($application, $request) {
-            $passwordPlain = $application->nidn ?: 'Password123!';
+        try {
+            DB::transaction(function () use ($application, $request) {
+                $passwordPlain = $application->nidn ?: 'Password123!';
 
-            // Buat atau update user
-            $user = User::firstOrCreate(
-                ['email' => $application->email],
-                [
+                // Cocokkan akun existing (mis. dosen Portal) atau buat akun Reviewer lokal baru.
+                // Menjaga auth_source dan role Penyusun bila sudah ada pada akun yang sama.
+                $user = app(UserIdentityService::class)->resolveOrCreateUserForApplication([
+                    'email' => $application->email,
                     'name' => $application->nama_reviewer,
-                    'password' => Hash::make($passwordPlain),
-                ]
-            );
-
-            // Set is_reviewer
-            if (!$user->is_reviewer) {
-                $user->is_reviewer = true;
-                $user->save();
-            }
+                    'nip' => $application->nip,
+                    'nidn' => $application->nidn,
+                    'default_password' => $passwordPlain,
+                ], 'is_reviewer', User::AUTH_SOURCE_LOCAL);
 
             // Setujui pendaftaran
             $application->status = 'approved';
@@ -151,6 +140,9 @@ class ReviewerApplicationAdminController extends Controller
                     ->update(['reviewer_id' => $user->id]);
             }
         });
+        } catch (DomainException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         // Kirim notifikasi email hanya jika status berubah menjadi approved setelah transaksi DB berhasil di-commit
         if (!$wasApproved) {

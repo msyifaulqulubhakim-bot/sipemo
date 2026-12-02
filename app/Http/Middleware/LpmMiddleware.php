@@ -16,7 +16,7 @@ class LpmMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
-        if (! $user || ! ($user->is_lpm ?? false)) {
+        if (! $user || ! $user->isActiveAccount() || ! ($user->is_lpm ?? false)) {
             abort(403);
         }
 

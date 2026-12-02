@@ -16,7 +16,7 @@ class PenyusunMiddleware
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
-        if (! $user || ! ($user->is_penyusun ?? false)) {
+        if (! $user || ! $user->isActiveAccount() || ! ($user->is_penyusun ?? false)) {
             abort(403);
         }
 

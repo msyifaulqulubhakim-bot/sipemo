@@ -19,8 +19,11 @@ class LpmUserSeeder extends Seeder
             ['email' => 'lpm@uinssc.ac.id'],
             [
                 'name' => 'LPM',
+                'username' => 'lpm',
+                'auth_source' => User::AUTH_SOURCE_LOCAL,
                 'password' => 'lpm123456',
                 'is_lpm' => true,
+                'is_active' => true,
             ]
         );
     }

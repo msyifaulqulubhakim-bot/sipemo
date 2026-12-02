@@ -152,7 +152,7 @@
 
                             <button type="submit"
                                     :class="decision === 'approved' ? 'bg-green-600 hover:bg-green-700 focus:ring-green-500' : (decision === 'revision' ? 'bg-orange-600 hover:bg-orange-700 focus:ring-orange-500' : 'bg-red-600 hover:bg-red-700 focus:ring-red-500')"
-                                    class="w-full inline-flex justify-center items-center px-4 py-2.5 text-white font-medium rounded-md text-sm shadow-sm transition">
+                                    class="w-full inline-flex justify-center items-center px-4 py-2.5 text-white font-medium rounded-md text-sm shadow-sm transition focus:outline-none focus:ring-2 focus:ring-offset-2">
                                 Simpan & Kirim Penilaian
                             </button>
                         </div>

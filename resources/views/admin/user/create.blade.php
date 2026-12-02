@@ -42,24 +42,81 @@
                                id="email" 
                                value="{{ old('email') }}"
                                class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('email') border-red-300 @enderror"
-                               placeholder="Masukkan email"
+                               placeholder="Masukkan email (untuk notifikasi)"
                                required>
                         @error('email')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
                     </div>
 
+                    <!-- Identitas Login & Sumber Autentikasi -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                        <div>
+                            <label for="username" class="block text-sm font-medium text-gray-700 mb-2">
+                                Username Internal (Admin PJJ / LPM)
+                            </label>
+                            <input type="text"
+                                   name="username"
+                                   id="username"
+                                   value="{{ old('username') }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('username') border-red-300 @enderror"
+                                   placeholder="Contoh: admin_pjj atau lpm">
+                            @error('username')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="auth_source" class="block text-sm font-medium text-gray-700 mb-2">
+                                Sumber Autentikasi <span class="text-red-500">*</span>
+                            </label>
+                            <select name="auth_source" id="auth_source" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                                <option value="local" {{ old('auth_source', 'local') === 'local' ? 'selected' : '' }}>Lokal (Password SIPeMo)</option>
+                                <option value="portal" {{ old('auth_source') === 'portal' ? 'selected' : '' }}>Portal Kampus</option>
+                            </select>
+                            @error('auth_source')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="nip" class="block text-sm font-medium text-gray-700 mb-2">
+                                NIP (Opsional untuk Admin/LPM)
+                            </label>
+                            <input type="text"
+                                   name="nip"
+                                   id="nip"
+                                   value="{{ old('nip') }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('nip') border-red-300 @enderror"
+                                   placeholder="Angka NIP">
+                            @error('nip')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                        <div>
+                            <label for="nidn" class="block text-sm font-medium text-gray-700 mb-2">
+                                NIDN (Opsional untuk Admin/LPM)
+                            </label>
+                            <input type="text"
+                                   name="nidn"
+                                   id="nidn"
+                                   value="{{ old('nidn') }}"
+                                   class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('nidn') border-red-300 @enderror"
+                                   placeholder="Angka NIDN">
+                            @error('nidn')
+                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                            @enderror
+                        </div>
+                    </div>
+
                     <!-- Password -->
                     <div class="mb-6">
                         <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
-                            Password <span class="text-red-500">*</span>
+                            Password <span class="text-gray-500 text-xs">(Wajib untuk akun lokal)</span>
                         </label>
                         <input type="password" 
                                name="password" 
                                id="password"
                                class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm @error('password') border-red-300 @enderror"
-                               placeholder="Masukkan password"
-                               required>
+                               placeholder="Masukkan password">
                         @error('password')
                             <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                         @enderror
@@ -68,14 +125,26 @@
                     <!-- Password Confirmation -->
                     <div class="mb-6">
                         <label for="password_confirmation" class="block text-sm font-medium text-gray-700 mb-2">
-                            Konfirmasi Password <span class="text-red-500">*</span>
+                            Konfirmasi Password
                         </label>
                         <input type="password" 
                                name="password_confirmation" 
                                id="password_confirmation"
                                class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-                               placeholder="Konfirmasi password"
-                               required>
+                               placeholder="Konfirmasi password">
+                    </div>
+
+                    <!-- Status Aktif -->
+                    <div class="mb-6">
+                        <input type="hidden" name="is_active" value="0">
+                        <label class="flex items-center">
+                            <input type="checkbox"
+                                   name="is_active"
+                                   value="1"
+                                   {{ old('is_active', '1') ? 'checked' : '' }}
+                                   class="focus:ring-indigo-500 h-4 w-4 text-indigo-600 border-gray-300 rounded">
+                            <span class="ml-2 text-sm text-gray-700 font-medium">Akun Aktif (Dapat Login)</span>
+                        </label>
                     </div>
 
                     <!-- Roles -->
