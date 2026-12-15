@@ -3,16 +3,22 @@
 namespace App\Http\Controllers\Lpm;
 
 use App\Http\Controllers\Controller;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 
 class MonitoringController extends Controller
 {
-    public function index()
+    public function index(Request $request, PeriodeContextService $periodeContext)
     {
-        // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-        $penyusuns = \App\Models\PenyusunApplication::where('status', 'approved')
-            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
-            ->orderBy('created_at', 'desc')
+        $activePeriode = $periodeContext->getActivePeriode();
+        $selectedPeriodeId = $request->filled('periode_id') ? (int) $request->periode_id : null;
+
+        // Ambil semua penyusun yang approved pada periode aktif (atau periode yang dipilih) dengan relasi yang diperlukan
+        $query = \App\Models\PenyusunApplication::where('status', 'approved')
+            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($query, $selectedPeriodeId, $activePeriode);
+
+        $penyusuns = $query->orderBy('created_at', 'desc')
             ->get();
 
         // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)

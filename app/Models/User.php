@@ -4,6 +4,7 @@ namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class User extends Authenticatable
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasFactory, Notifiable;
+    use HasFactory, Notifiable, SoftDeletes;
 
     public const AUTH_SOURCE_PORTAL = 'portal';
     public const AUTH_SOURCE_LOCAL = 'local';
@@ -140,9 +141,14 @@ class User extends Authenticatable
         return $this->hasMany(ReviewerApplication::class, 'email', 'email');
     }
 
+    public function reviewerApplicationsByUser(): HasMany
+    {
+        return $this->hasMany(ReviewerApplication::class, 'user_id');
+    }
+
     public function hasApprovedReviewerApplication(): bool
     {
-        return $this->reviewerApplications()
+        return ReviewerApplication::forUser($this)
             ->where('status', 'approved')
             ->exists();
     }

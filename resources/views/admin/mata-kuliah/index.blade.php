@@ -25,6 +25,13 @@
             </div>
         @endif
 
+        <x-modul-search-filter
+            :action="route('admin.mata-kuliah.index')"
+            :reset-url="route('admin.mata-kuliah.index')"
+            :show-status="false"
+            placeholder="Cari nama atau kode mata kuliah..."
+        />
+
         <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
             <div class="p-6">
                 <div class="overflow-x-auto">
@@ -88,7 +95,11 @@
                             @empty
                                 <tr>
                                     <td colspan="8" class="px-6 py-4 text-center text-gray-500">
-                                        Belum ada data mata kuliah.
+                                        @if(request()->filled('search'))
+                                            Tidak ada data mata kuliah yang sesuai dengan pencarian.
+                                        @else
+                                            Belum ada data mata kuliah.
+                                        @endif
                                     </td>
                                 </tr>
                             @endforelse

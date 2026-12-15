@@ -7,69 +7,73 @@ use App\Models\Jurusan;
 use App\Models\Modul;
 use App\Models\PenyusunApplication;
 use App\Models\TahapPenyusunan;
+use App\Services\ApprovedPenyusunFilterService;
 use App\Services\NotificationService;
 use App\Services\PeriodeArchivingService;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Auth;
 
 class ModulController extends Controller
 {
-    public function index()
+    public function index(Request $request, PeriodeContextService $periodeContext)
     {
-        // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-        $penyusuns = PenyusunApplication::where('status', 'approved')
-            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan'])
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $selectedPeriodeId = $request->filled('periode_id') ? (int) $request->periode_id : null;
 
-        // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)
-        $allJurusans = Jurusan::whereHas('mataKuliah')->orderBy('id', 'asc')->get();
-
-        // Kelompokkan penyusun berdasarkan jurusan
-        $penyusunsByJurusan = $penyusuns->groupBy(function ($penyusun) {
-            return $penyusun->mataKuliah->jurusan->nama_jurusan ?? 'Lainnya';
-        });
-
-        // Pastikan semua jurusan ada dalam array, meskipun kosong
-        $penyusunsByJurusanWithAll = collect();
-        foreach ($allJurusans as $jurusan) {
-            $penyusunsByJurusanWithAll->put($jurusan->nama_jurusan, $penyusunsByJurusan->get($jurusan->nama_jurusan, collect()));
-        }
-
-        // Tambahkan jurusan "Lainnya" jika ada penyusun tanpa jurusan
-        if ($penyusunsByJurusan->has('Lainnya')) {
-            $penyusunsByJurusanWithAll->put('Lainnya', $penyusunsByJurusan->get('Lainnya'));
-        }
+        $summaryQuery = PenyusunApplication::where('status', 'approved')
+            ->with(['moduls.tahapPenyusunan']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($summaryQuery, $selectedPeriodeId, $activePeriode);
+        $allPenyusuns = $summaryQuery->get();
 
         // Hitung summary data
-        $totalPenyusun = $penyusuns->count();
+        $totalPenyusun = $allPenyusuns->count();
 
         // Hitung penyusun yang menunggu validasi (memiliki modul dengan status pending)
-        $menungguValidasi = $penyusuns->filter(function ($penyusun) {
+        $menungguValidasi = $allPenyusuns->filter(function ($penyusun) {
             return $penyusun->moduls->where('status', 'pending')->count() > 0;
         })->count();
 
+        // Ambil semua tahap yang tersedia untuk periode aktif / terpilih
+        $totalTahap = $activePeriode
+            ? TahapPenyusunan::where('periode_id', $selectedPeriodeId ?? $activePeriode->id)->count()
+            : TahapPenyusunan::global()->count();
+        $expectedTahap = $totalTahap > 0 ? range(1, $totalTahap) : [];
+
         // Hitung penyusun yang selesai penyusunan (memiliki modul dengan status approved untuk seluruh tahap)
-        $selesaiPenyusunan = $penyusuns->filter(function ($penyusun) {
+        $selesaiPenyusunan = $allPenyusuns->filter(function ($penyusun) use ($totalTahap, $expectedTahap) {
+            if ($totalTahap == 0) {
+                return false;
+            }
+
             $approvedModuls = $penyusun->moduls->where('status', 'approved');
-            if ($approvedModuls->count() == 0)
+            if ($approvedModuls->count() == 0) {
                 return false;
+            }
 
-            // Ambil semua tahap yang tersedia (global)
-            $totalTahap = TahapPenyusunan::global()->count();
-            if ($totalTahap == 0)
-                return false;
-
-            // Cek apakah penyusun memiliki modul approved untuk semua tahap
             $tahapApproved = $approvedModuls->pluck('tahapPenyusunan.tahap')->filter()->unique()->sort()->values()->toArray();
 
-            // Pastikan ada modul approved untuk tahap 1 sampai tahap terakhir
-            $expectedTahap = range(1, $totalTahap);
             return count($tahapApproved) == $totalTahap && $tahapApproved == $expectedTahap;
         })->count();
 
-        return view('admin.modul.index', compact('penyusunsByJurusanWithAll', 'totalPenyusun', 'menungguValidasi', 'selesaiPenyusunan'));
+        // Query pencarian, filter status, dan paginasi (periode aktif)
+        $query = PenyusunApplication::where('status', 'approved')
+            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($query, $selectedPeriodeId, $activePeriode);
+
+        $filterService = app(ApprovedPenyusunFilterService::class);
+        $filterService->applySearch($query, $request, ['moduls']);
+        $filterService->applyModulStatus($query, $request);
+
+        $penyusunsPaginator = $query->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
+
+        $penyusunsByJurusanWithAll = $filterService->groupPaginatedByJurusan($penyusunsPaginator, $request);
+
+        return view('admin.modul.index', compact('penyusunsByJurusanWithAll', 'penyusunsPaginator', 'totalPenyusun', 'menungguValidasi', 'selesaiPenyusunan'));
     }
 
     public function show($penyusunApplicationId)
@@ -92,6 +96,12 @@ class ModulController extends Controller
 
     public function approve(Request $request, Modul $modul)
     {
+        $modul->loadMissing(['penyusunApplication.periode', 'tahapPenyusunan.periode']);
+        if ($modul->penyusunApplication?->periode?->isArchived() || $modul->tahapPenyusunan?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         $request->validate([
             'catatan_admin' => 'nullable|string|max:1000',
         ]);
@@ -125,6 +135,12 @@ class ModulController extends Controller
 
     public function reject(Request $request, Modul $modul)
     {
+        $modul->loadMissing(['penyusunApplication.periode', 'tahapPenyusunan.periode']);
+        if ($modul->penyusunApplication?->periode?->isArchived() || $modul->tahapPenyusunan?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         $request->validate([
             'catatan_admin' => 'required|string|max:1000',
         ]);
@@ -149,6 +165,12 @@ class ModulController extends Controller
 
     public function rejectWithoutNote(Modul $modul)
     {
+        $modul->loadMissing(['penyusunApplication.periode', 'tahapPenyusunan.periode']);
+        if ($modul->penyusunApplication?->periode?->isArchived() || $modul->tahapPenyusunan?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         $oldStatus = $modul->status;
 
         $modul->update([
@@ -169,6 +191,12 @@ class ModulController extends Controller
 
     public function revokeApproval(Modul $modul)
     {
+        $modul->loadMissing(['penyusunApplication.periode', 'tahapPenyusunan.periode']);
+        if ($modul->penyusunApplication?->periode?->isArchived() || $modul->tahapPenyusunan?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         // Hanya bisa membatalkan jika statusnya approved
         if ($modul->status !== 'approved') {
             return redirect()->back()
@@ -195,9 +223,11 @@ class ModulController extends Controller
         return response()->download(Storage::disk('public')->path($modul->file_path), $modul->file_name);
     }
 
-    public function pending()
+    public function pending(PeriodeContextService $periodeContext)
     {
+        $activePeriode = $periodeContext->getActivePeriode();
         $moduls = Modul::pending()
+            ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
             ->with(['penyusunApplication', 'mataKuliah'])
             ->orderBy('uploaded_at', 'asc')
             ->paginate(20);
@@ -205,9 +235,11 @@ class ModulController extends Controller
         return view('admin.modul.pending', compact('moduls'));
     }
 
-    public function approved()
+    public function approved(PeriodeContextService $periodeContext)
     {
+        $activePeriode = $periodeContext->getActivePeriode();
         $moduls = Modul::approved()
+            ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
             ->with(['penyusunApplication', 'mataKuliah', 'validator'])
             ->orderBy('validated_at', 'desc')
             ->paginate(20);
@@ -215,9 +247,11 @@ class ModulController extends Controller
         return view('admin.modul.approved', compact('moduls'));
     }
 
-    public function rejected()
+    public function rejected(PeriodeContextService $periodeContext)
     {
+        $activePeriode = $periodeContext->getActivePeriode();
         $moduls = Modul::rejected()
+            ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
             ->with(['penyusunApplication', 'mataKuliah', 'validator'])
             ->orderBy('validated_at', 'desc')
             ->paginate(20);

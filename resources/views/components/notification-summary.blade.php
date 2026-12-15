@@ -20,7 +20,14 @@
     $hasPublication = false;
     $publicationStatus = null;
     
-    // Status aplikasi
+    // Status aplikasi (abaikan apabila berasal dari periode arsip)
+    $isArchivedApplication = $application?->periode?->isArchived() ?? false;
+    if ($isArchivedApplication) {
+        $application = null;
+        $totalModuls = $uploadedModuls = $approvedModuls = $pendingModuls = $rejectedModuls = 0;
+        $hasFinalDraft = $finalDraftApproved = $hasPublication = false;
+        $finalDraftStatus = $publicationStatus = null;
+    }
     $applicationStatus = $application ? $application->status : 'none';
     
     if ($application) {
@@ -198,7 +205,7 @@
             $notifications[] = [
                 'type' => 'warning',
                 'icon' => 'exclamation-triangle',
-                'title' => 'Action Required: Upload Bukti Publikasi',
+                'title' => 'Upload Bukti Publikasi',
                 'message' => 'Final draft Anda telah disetujui! Silakan segera upload bukti publikasi modul Anda.',
                 'action' => ['text' => 'Upload Publikasi Sekarang', 'url' => route('penyusun.publication.index')]
             ];

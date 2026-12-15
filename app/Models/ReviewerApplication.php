@@ -11,6 +11,7 @@ class ReviewerApplication extends Model
     use HasFactory;
 
     protected $fillable = [
+        'user_id',
         'nama_reviewer',
         'email',
         'no_wa',
@@ -25,11 +26,33 @@ class ReviewerApplication extends Model
     ];
 
     protected $casts = [
+        'user_id' => 'integer',
         'approved_at' => 'datetime',
     ];
 
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function historicalUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id')->withTrashed();
+    }
+
     public function validator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'validated_by');
+        return $this->belongsTo(User::class, 'validated_by')->withTrashed();
+    }
+
+    public function scopeForUser($query, User $user)
+    {
+        return $query->where(function ($q) use ($user) {
+            $q->where('user_id', $user->id)
+                ->orWhere(function ($legacy) use ($user) {
+                    $legacy->whereNull('user_id')
+                        ->where('email', $user->email);
+                });
+        });
     }
 }

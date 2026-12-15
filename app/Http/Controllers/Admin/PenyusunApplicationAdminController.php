@@ -110,7 +110,7 @@ class PenyusunApplicationAdminController extends Controller
                 $passwordPlain = $application->nidn ?: 'Password123!';
 
                 // Cocokkan atau update akun Portal Penyusun (pertahankan auth_source portal dan role lain)
-                app(UserIdentityService::class)->resolveOrCreateUserForApplication([
+                $approvedUser = app(UserIdentityService::class)->resolveOrCreateUserForApplication([
                     'email' => $application->email,
                     'name' => $application->nama_penyusun,
                     'nip' => $application->nip,
@@ -118,46 +118,47 @@ class PenyusunApplicationAdminController extends Controller
                     'default_password' => $passwordPlain,
                 ], 'is_penyusun', User::AUTH_SOURCE_PORTAL);
 
-                // Setujui aplikasi ini dan hubungkan dengan periode aktif
+                // Setujui aplikasi ini dan hubungkan dengan akun & periode aktif
+                $application->user_id = $approvedUser->id;
                 $application->status = 'approved';
                 $application->approved_at = now();
                 $application->validated_by = Auth::id();
                 $application->periode_id = $activePeriode->id;
                 $application->save();
 
-            // Ambil daftar aplikasi dengan mata kuliah sama sebelum auto-reject
-            $sameMkApps = PenyusunApplication::where('mata_kuliah_id', $application->mata_kuliah_id)
+            // Ambil daftar aplikasi dengan mata kuliah sama sebelum auto-reject (periode aktif / belum berperiode)
+            $sameMkQuery = PenyusunApplication::where('mata_kuliah_id', $application->mata_kuliah_id)
                 ->where('id', '!=', $application->id)
                 ->where('status', 'pending')
-                ->get();
+                ->where(function ($q) use ($activePeriode) {
+                    $q->where('periode_id', $activePeriode->id)->orWhereNull('periode_id');
+                });
+            $sameMkApps = (clone $sameMkQuery)->get();
 
-            // Auto-reject aplikasi lain dengan mata kuliah yang sama
-            PenyusunApplication::where('mata_kuliah_id', $application->mata_kuliah_id)
-                ->where('id', '!=', $application->id)
-                ->where('status', 'pending')
-                ->update([
-                    'status' => 'rejected',
-                    'rejection_reason' => 'Mata kuliah ini sudah diambil oleh penyusun lain',
-                    'validated_by' => Auth::id()
-                ]);
+            // Auto-reject aplikasi lain dengan mata kuliah yang sama pada siklus aktif
+            (clone $sameMkQuery)->update([
+                'status' => 'rejected',
+                'rejection_reason' => 'Mata kuliah ini sudah diambil oleh penyusun lain',
+                'validated_by' => Auth::id()
+            ]);
 
             foreach ($sameMkApps as $app) {
                 $app->rejection_reason = 'Mata kuliah ini sudah diambil oleh penyusun lain';
                 $autoRejectedApps[] = $app;
             }
 
-            // Ambil daftar aplikasi dengan email sama sebelum auto-reject
-            $sameEmailApps = PenyusunApplication::where('email', $application->email)
+            // Ambil daftar aplikasi dengan email sama sebelum auto-reject (periode aktif / belum berperiode)
+            $sameEmailQuery = PenyusunApplication::where('email', $application->email)
                 ->where('id', '!=', $application->id)
                 ->where('status', 'pending')
-                ->get();
+                ->where(function ($q) use ($activePeriode) {
+                    $q->where('periode_id', $activePeriode->id)->orWhereNull('periode_id');
+                });
+            $sameEmailApps = (clone $sameEmailQuery)->get();
 
-            // Auto-reject aplikasi lain dengan email yang sama (mata kuliah berbeda)
-            PenyusunApplication::where('email', $application->email)
-                ->where('id', '!=', $application->id)
-                ->where('status', 'pending')
-                ->update([
-                    'status' => 'rejected',
+            // Auto-reject aplikasi lain dengan email yang sama (mata kuliah berbeda) pada siklus aktif
+            (clone $sameEmailQuery)->update([
+                'status' => 'rejected',
                     'rejection_reason' => 'Email ini sudah digunakan untuk pengajuan lain yang disetujui',
                     'validated_by' => Auth::id()
                 ]);
@@ -218,8 +219,10 @@ class PenyusunApplicationAdminController extends Controller
                     Storage::disk('public')->delete($application->draft_path);
                 }
 
-                // Hapus user terkait jika ada
-                $user = User::where('email', $application->email)->first();
+                // Hapus user terkait jika ada (prioritaskan pemilik user_id agar tidak menyentuh akun baru ber-email sama)
+                $user = $application->user_id
+                    ? User::find($application->user_id)
+                    : User::where('email', $application->email)->first();
                 if ($user) {
                     // Cek apakah user ini hanya penyusun atau juga memiliki role lain
                     if ($user->is_penyusun && !$user->is_admin && !$user->is_lpm && !$user->is_reviewer) {

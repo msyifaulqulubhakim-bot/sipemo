@@ -328,7 +328,51 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
                         <h3 class="mt-2 text-sm font-medium text-gray-900">Belum ada aplikasi</h3>
-                        <p class="mt-1 text-sm text-gray-500">Belum ada aplikasi penyusunan yang disetujui.</p>
+                        <p class="mt-1 text-sm text-gray-500">Belum ada aplikasi penyusunan yang disetujui pada periode aktif.</p>
+                    </div>
+                </div>
+            </div>
+        @endif
+
+        @if(isset($archivedApplications) && $archivedApplications->isNotEmpty())
+            <div class="mt-6 bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                <div class="p-4 sm:p-6">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4">
+                        <div>
+                            <h3 class="text-base sm:text-lg font-semibold text-gray-900">Riwayat Publikasi Periode Sebelumnya (Arsip)</h3>
+                            <p class="text-xs text-gray-500 mt-0.5">Publikasi pada periode yang telah diarsipkan bersifat read-only.</p>
+                        </div>
+                        <span class="text-xs font-medium text-gray-600 mt-2 sm:mt-0">{{ $archivedApplications->count() }} arsip</span>
+                    </div>
+
+                    <div class="space-y-3">
+                        @foreach($archivedApplications as $archivedApp)
+                            @php
+                                $archivedPublication = $archivedApp->publicationModuls->first();
+                            @endphp
+                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                <div>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-sm font-semibold text-gray-900">{{ $archivedApp->periode?->nama_periode ?? 'Periode Arsip' }}</span>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">Arsip (Read-Only)</span>
+                                    </div>
+                                    <p class="text-sm text-gray-700 mt-1">{{ $archivedApp->mata_kuliah }}</p>
+                                    <p class="text-xs text-gray-500 mt-0.5">
+                                        @if($archivedPublication)
+                                            {{ $archivedPublication->judul_modul }} • Status: {{ ucfirst($archivedPublication->status) }}
+                                        @else
+                                            Belum ada unggahan publikasi pada periode ini.
+                                        @endif
+                                    </p>
+                                </div>
+                                @if($archivedPublication)
+                                    <a href="{{ route('penyusun.publication.show', $archivedPublication) }}"
+                                       class="inline-flex items-center px-3 py-1.5 border border-gray-300 text-xs font-medium rounded-md text-gray-700 bg-white hover:bg-gray-100 shrink-0">
+                                        Lihat Detail
+                                    </a>
+                                @endif
+                            </div>
+                        @endforeach
                     </div>
                 </div>
             </div>

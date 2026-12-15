@@ -3,10 +3,12 @@
 namespace App\Http\Controllers\Penyusun;
 
 use App\Http\Controllers\Controller;
+use App\Models\MataKuliah;
 use App\Models\Modul;
 use App\Models\PenyusunApplication;
 use App\Models\PeriodePenyusunan;
 use App\Models\TahapPenyusunan;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -15,52 +17,67 @@ use Illuminate\Support\Str;
 
 class ModulController extends Controller
 {
-    public function index()
+    public function index(PeriodeContextService $periodeContext)
     {
         $user = Auth::user();
-        
-        // Ambil aplikasi penyusun yang sudah disetujui dengan relasi mata kuliah dan periode
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->with(['mataKuliah', 'periode.tahapPenyusunans'])
-            ->first();
+        $activePeriode = $periodeContext->getActivePeriode();
+        if ($activePeriode) {
+            $activePeriode->load('tahapPenyusunans');
+        }
 
-        if (!$application) {
+        $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
+        if ($application) {
+            $application->load(['mataKuliah', 'periode.tahapPenyusunans']);
+        }
+
+        $archivedApplications = $periodeContext->getArchivedApplicationsForPenyusun($user);
+        $archivedApplications->load([
+            'mataKuliah',
+            'periode.tahapPenyusunans',
+            'moduls' => fn ($query) => $query->with(['mataKuliah', 'tahapPenyusunan'])->orderBy('tahap_id'),
+        ]);
+
+        if (!$application && $archivedApplications->isEmpty()) {
             return redirect()->route('penyusun.dashboard')
                 ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
         }
 
-        // Ambil periode aktif sistem
-        $activePeriode = PeriodePenyusunan::active()->with('tahapPenyusunans')->first();
-
-        // Tentukan periode yang relevan untuk penyusun
-        $periode = $application->periode ?? $activePeriode;
+        // Tentukan periode yang relevan untuk penyusun pada siklus aktif
+        $periode = $application?->periode ?? $activePeriode;
+        if ($periode) {
+            $periode->loadMissing('tahapPenyusunans');
+        }
         $tahaps = $periode ? $periode->tahapPenyusunans : collect();
 
-        // Ambil modul yang sudah diupload
-        $moduls = Modul::where('penyusun_application_id', $application->id)
-            ->with(['mataKuliah', 'tahapPenyusunan'])
-            ->orderBy('tahap_id')
-            ->get();
+        // Ambil modul yang sudah diupload pada periode aktif saja
+        $moduls = $application
+            ? Modul::where('penyusun_application_id', $application->id)
+                ->with(['mataKuliah', 'tahapPenyusunan'])
+                ->orderBy('tahap_id')
+                ->get()
+            : collect();
 
-        return view('penyusun.modul.index', compact('application', 'tahaps', 'moduls', 'activePeriode', 'periode'));
+        return view('penyusun.modul.index', compact('application', 'tahaps', 'moduls', 'activePeriode', 'periode', 'archivedApplications'));
     }
 
-    public function create($tahap)
+    public function create($tahap, PeriodeContextService $periodeContext)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
         if (!$application) {
+            if (!$activePeriode && $periodeContext->getArchivedApplicationsForPenyusun($user)->isNotEmpty()) {
+                return redirect()->route('penyusun.modul.index')
+                    ->with('error', 'Saat ini belum ada periode penyusunan yang berstatus aktif.');
+            }
+
             return redirect()->route('penyusun.dashboard')
-                ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
+                ->with('error', 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.');
         }
 
-        $periode = $application->periode ?? PeriodePenyusunan::active()->first();
-        if (!$periode) {
+        $periode = $application->periode ?? $activePeriode;
+        if (!$periode || $periode->isArchived()) {
             return redirect()->route('penyusun.modul.index')
                 ->with('error', 'Saat ini belum ada periode penyusunan yang berstatus aktif.');
         }
@@ -84,34 +101,39 @@ class ModulController extends Controller
                 ->with('error', $errorMsg);
         }
 
-        // Ambil mata kuliah untuk aplikasi ini
-        $mataKuliah = \App\Models\MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
+        // Ambil mata kuliah untuk aplikasi ini (prioritaskan mata_kuliah_id)
+        $mataKuliah = $application->mata_kuliah_id
+            ? MataKuliah::find($application->mata_kuliah_id)
+            : MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
 
         return view('penyusun.modul.create', compact('application', 'tahapPenyusunan', 'mataKuliah'));
     }
 
-    public function store(Request $request, $tahap)
+    public function store(Request $request, $tahap, PeriodeContextService $periodeContext)
     {
         try {
             $user = Auth::user();
-            
-            $application = PenyusunApplication::where('email', $user->email)
-                ->where('status', 'approved')
-                ->first();
+            $activePeriode = $periodeContext->getActivePeriode();
+            $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
             if (!$application) {
+                $message = (!$activePeriode && $periodeContext->getArchivedApplicationsForPenyusun($user)->isNotEmpty())
+                    ? 'Saat ini belum ada periode penyusunan yang berstatus aktif.'
+                    : 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.';
+
                 if ($request->ajax()) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Anda belum memiliki aplikasi yang disetujui.'
+                        'message' => $message
                     ], 403);
                 }
-                return redirect()->route('penyusun.dashboard')
-                    ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
+
+                return redirect()->route(!$activePeriode ? 'penyusun.modul.index' : 'penyusun.dashboard')
+                    ->with('error', $message);
             }
 
-            $periode = $application->periode ?? PeriodePenyusunan::active()->first();
-            if (!$periode) {
+            $periode = $application->periode ?? $activePeriode;
+            if (!$periode || $periode->isArchived()) {
                 if ($request->ajax()) {
                     return response()->json([
                         'success' => false,
@@ -222,8 +244,10 @@ class ModulController extends Controller
         }
 
         try {
-            // Ambil mata kuliah
-            $mataKuliah = \App\Models\MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
+            // Ambil mata kuliah (prioritaskan mata_kuliah_id)
+            $mataKuliah = $application->mata_kuliah_id
+                ? MataKuliah::find($application->mata_kuliah_id)
+                : MataKuliah::where('nama_mata_kuliah', $application->mata_kuliah)->first();
 
             if (!$mataKuliah) {
                 if ($request->ajax()) {
@@ -361,16 +385,15 @@ class ModulController extends Controller
     public function show(Modul $modul)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $modul->loadMissing(['penyusunApplication', 'mataKuliah', 'validator', 'tahapPenyusunan.periode']);
 
-        if (!$application || $modul->penyusun_application_id !== $application->id) {
+        if (
+            !$modul->penyusunApplication
+            || !$modul->penyusunApplication->belongsToAuthUser($user)
+            || $modul->penyusunApplication->status !== 'approved'
+        ) {
             abort(403, 'Anda tidak memiliki akses ke modul ini.');
         }
-
-        $modul->load(['mataKuliah', 'validator', 'tahapPenyusunan']);
 
         return view('penyusun.modul.show', compact('modul'));
     }
@@ -378,12 +401,13 @@ class ModulController extends Controller
     public function download(Modul $modul)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $modul->loadMissing('penyusunApplication');
 
-        if (!$application || $modul->penyusun_application_id !== $application->id) {
+        if (
+            !$modul->penyusunApplication
+            || !$modul->penyusunApplication->belongsToAuthUser($user)
+            || $modul->penyusunApplication->status !== 'approved'
+        ) {
             abort(403, 'Anda tidak memiliki akses ke modul ini.');
         }
 
@@ -397,12 +421,13 @@ class ModulController extends Controller
     public function destroy(Modul $modul)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $modul->loadMissing(['penyusunApplication', 'tahapPenyusunan.periode']);
 
-        if (!$application || $modul->penyusun_application_id !== $application->id) {
+        if (
+            !$modul->penyusunApplication
+            || !$modul->penyusunApplication->belongsToAuthUser($user)
+            || $modul->penyusunApplication->status !== 'approved'
+        ) {
             if (request()->ajax()) {
                 return response()->json([
                     'success' => false,
@@ -413,8 +438,7 @@ class ModulController extends Controller
         }
 
         // Hanya bisa menghapus modul jika tahapnya masih Aktif pada periode aktif
-        $modul->loadMissing('tahapPenyusunan.periode');
-        if (!$modul->tahapPenyusunan || !$modul->tahapPenyusunan->isAccessibleForUser($application->id)) {
+        if (!$modul->tahapPenyusunan || !$modul->tahapPenyusunan->isAccessibleForUser($modul->penyusun_application_id)) {
             $errorMsg = ($modul->tahapPenyusunan && $modul->tahapPenyusunan->isCompletedStatus())
                 ? 'Tahap ini sudah dinyatakan selesai dan modul tidak dapat dihapus.'
                 : 'Tahap ini sedang dinonaktifkan sementara sehingga modul tidak dapat dihapus atau diubah.';

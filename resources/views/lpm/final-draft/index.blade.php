@@ -23,7 +23,7 @@
                         </div>
                         <div class="ml-3 sm:ml-4">
                             <p class="text-xs sm:text-sm font-medium text-gray-500">Total Penyusun</p>
-                            <p class="text-xl sm:text-2xl font-semibold text-gray-900">{{ $penyusunsByJurusanWithAll->flatten()->count() }}</p>
+                            <p class="text-xl sm:text-2xl font-semibold text-gray-900">{{ $totalPenyusun ?? $penyusunsByJurusanWithAll->flatten()->count() }}</p>
                         </div>
                     </div>
                 </div>
@@ -104,6 +104,21 @@
                 </div>
             </div>
         </div>
+
+        <!-- Filter & Pencarian -->
+        <x-modul-search-filter
+            :action="route('lpm.final-draft.index')"
+            :reset-url="route('lpm.final-draft.index')"
+            :status-options="[
+                '' => 'Semua Status',
+                'approved_by_reviewer' => 'Menunggu Validasi LPM',
+                'approved' => 'Disetujui',
+                'rejected' => 'Ditolak LPM',
+                'pending_review' => 'Review Reviewer',
+                'rejected_by_reviewer' => 'Ditolak Reviewer',
+                'belum_upload' => 'Belum Tersedia',
+            ]"
+        />
 
         @if($penyusunsByJurusanWithAll->count() > 0)
             @foreach($penyusunsByJurusanWithAll as $namaJurusan => $penyusuns)
@@ -242,10 +257,20 @@
                     </div>
                 </div>
             @endforeach
+
+            @if(isset($penyusunsPaginator) && $penyusunsPaginator->hasPages())
+                <div class="mt-4">
+                    {{ $penyusunsPaginator->links() }}
+                </div>
+            @endif
         @else
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-4 sm:p-6 text-center">
-                    <p class="text-sm sm:text-base text-gray-500">Belum ada jurusan yang terdaftar.</p>
+                    @if(request()->filled('search') || request()->filled('status'))
+                        <p class="text-sm sm:text-base text-gray-500">Tidak ada final draft yang sesuai dengan kriteria pencarian atau filter.</p>
+                    @else
+                        <p class="text-sm sm:text-base text-gray-500">Belum ada jurusan yang terdaftar.</p>
+                    @endif
                 </div>
             </div>
         @endif

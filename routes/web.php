@@ -16,8 +16,11 @@ use App\Http\Controllers\Lpm\FinalDraftController as LpmFinalDraftController;
 use App\Http\Controllers\Lpm\MonitoringController as LpmMonitoringController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\PeriodePenyusunanController;
-use Illuminate\Support\Facades\Route;
+use App\Services\NotificationService;
+use App\Services\PeriodeArchivingService;
+use App\Services\PeriodeContextService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('home');
@@ -25,11 +28,15 @@ Route::get('/', function () {
 
 // Route untuk halaman progres penyusunan (tanpa kolom aksi)
 Route::get('/progres-penyusunan', function () {
-    // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-    $penyusuns = \App\Models\PenyusunApplication::where('status', 'approved')
+    $periodeContext = app(PeriodeContextService::class);
+    $activePeriode = $periodeContext->getActivePeriode();
+
+    // Ambil penyusun yang approved pada periode aktif dengan relasi yang diperlukan
+    $penyusunsQuery = \App\Models\PenyusunApplication::where('status', 'approved')
         ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
-        ->orderBy('created_at', 'desc')
-        ->get();
+        ->orderBy('created_at', 'desc');
+    $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($penyusunsQuery, null, $activePeriode);
+    $penyusuns = $penyusunsQuery->get();
 
     // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)
     $allJurusans = \App\Models\Jurusan::whereHas('mataKuliah')->orderBy('id', 'asc')->get();
@@ -205,9 +212,13 @@ Route::post('/reviewer/daftar', [\App\Http\Controllers\ReviewerApplicationContro
 
 // API route untuk mengambil mata kuliah berdasarkan jurusan
 Route::get('/api/mata-kuliah/{jurusanId}', function ($jurusanId) {
-    // Ambil ID mata kuliah yang sudah divalidasi (approved)
-    $validatedMataKuliahIds = \App\Models\PenyusunApplication::where('status', 'approved')
-        ->whereNotNull('mata_kuliah_id')
+    $periodeContext = app(PeriodeContextService::class);
+
+    // Ambil ID mata kuliah yang sudah divalidasi (approved) pada periode aktif / non-arsip
+    $validatedMataKuliahIds = $periodeContext->scopeNotArchived(
+        \App\Models\PenyusunApplication::where('status', 'approved')
+            ->whereNotNull('mata_kuliah_id')
+    )
         ->pluck('mata_kuliah_id')
         ->toArray();
     
@@ -216,13 +227,14 @@ Route::get('/api/mata-kuliah/{jurusanId}', function ($jurusanId) {
         ->orderBy('semester', 'asc')
         ->get();
     
-    // Tambahkan informasi ketersediaan dan jumlah pendaftar pending
-    $mataKuliahWithAvailability = $mataKuliah->map(function ($mk) use ($validatedMataKuliahIds) {
+    // Tambahkan informasi ketersediaan dan jumlah pendaftar pending pada periode aktif / non-arsip
+    $mataKuliahWithAvailability = $mataKuliah->map(function ($mk) use ($validatedMataKuliahIds, $periodeContext) {
         $mk->is_available = !in_array($mk->id, $validatedMataKuliahIds);
-        // Hitung jumlah pengajuan dengan status pending untuk mata kuliah ini
-        $mk->pending_count = \App\Models\PenyusunApplication::where('mata_kuliah_id', $mk->id)
-            ->where('status', 'pending')
-            ->count();
+        // Hitung jumlah pengajuan dengan status pending pada siklus aktif
+        $mk->pending_count = $periodeContext->scopeNotArchived(
+            \App\Models\PenyusunApplication::where('mata_kuliah_id', $mk->id)
+                ->where('status', 'pending')
+        )->count();
         return $mk;
     });
     
@@ -257,14 +269,26 @@ Route::post('/debug/upload', function (\Illuminate\Http\Request $request) {
 Route::middleware(['auth', 'penyusun'])->group(function () {
     Route::get('/penyusun/dashboard', function () {
         $user = Auth::user();
-        
-        // Ambil aplikasi penyusun yang sudah disetujui
-        $penyusunApplications = \App\Models\PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->with(['mataKuliah', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
-            ->get();
-        
-        return view('penyusun.dashboard', compact('penyusunApplications'));
+        $periodeContext = app(PeriodeContextService::class);
+        $activePeriode = $periodeContext->getActivePeriode();
+
+        $activeApplication = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
+        $pendingOrRejectedApplication = $activeApplication
+            ? null
+            : $periodeContext->getLatestPendingOrRejectedForCurrentCycle($user, $activePeriode);
+
+        $penyusunApplications = $activeApplication
+            ? collect([$activeApplication])
+            : ($pendingOrRejectedApplication ? collect([$pendingOrRejectedApplication]) : collect());
+
+        $archivedApplications = $periodeContext->getArchivedApplicationsForPenyusun($user);
+
+        return view('penyusun.dashboard', compact(
+            'penyusunApplications',
+            'activePeriode',
+            'activeApplication',
+            'archivedApplications'
+        ));
     })->name('penyusun.dashboard');
 
     // Penyusun modul

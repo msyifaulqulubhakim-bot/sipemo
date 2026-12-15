@@ -12,6 +12,7 @@ class PenyusunApplication extends Model
     use HasFactory;
 
     protected $fillable = [
+        'user_id',
         'periode_id',
         'nama_penyusun',
         'email',
@@ -35,6 +36,7 @@ class PenyusunApplication extends Model
     ];
 
     protected $casts = [
+        'user_id' => 'integer',
         'periode_id' => 'integer',
         'approved_at' => 'datetime',
         'setuju_informasi' => 'boolean',
@@ -75,7 +77,7 @@ class PenyusunApplication extends Model
 
     public function validator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'validated_by');
+        return $this->belongsTo(User::class, 'validated_by')->withTrashed();
     }
 
     public function mataKuliah(): BelongsTo
@@ -88,30 +90,85 @@ class PenyusunApplication extends Model
         return $this->hasMany(FinalDraft::class);
     }
 
+    public function owner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    public function historicalOwner(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id')->withTrashed();
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'email', 'email');
     }
 
+    public function scopeForUser($query, User $user)
+    {
+        return $query->where(function ($q) use ($user) {
+            $q->where('user_id', $user->id)
+                ->orWhere(function ($legacy) use ($user) {
+                    $legacy->whereNull('user_id')
+                        ->where('email', $user->email);
+                });
+        });
+    }
+
+    public function belongsToAuthUser(User $user): bool
+    {
+        if ($this->user_id !== null) {
+            return (int) $this->user_id === (int) $user->id;
+        }
+
+        return strcasecmp(trim((string) $this->email), trim((string) $user->email)) === 0;
+    }
+
     // Accessor untuk mendapatkan nama user
     public function getUserNameAttribute()
     {
+        if ($this->user_id) {
+            return $this->historicalOwner?->name ?? $this->nama_penyusun;
+        }
+
         return $this->user ? $this->user->name : $this->nama_penyusun;
     }
 
     // Accessor untuk mendapatkan email user
     public function getUserEmailAttribute()
     {
+        if ($this->user_id) {
+            return $this->historicalOwner?->email ?? $this->email;
+        }
+
         return $this->user ? $this->user->email : $this->email;
     }
 
     /**
      * Cek apakah email sudah digunakan oleh penyusun yang sudah divalidasi admin
+     * pada akun aktif dan periode non-arsip.
      */
     public static function isEmailValidatedByAdmin(string $email): bool
     {
-        return self::where('email', $email)
+        return self::where('email', trim($email))
             ->where('status', 'approved')
+            ->where(function ($q) {
+                $q->whereHas('owner')
+                    ->orWhere(function ($legacy) {
+                        $legacy->whereNull('user_id')
+                            ->whereExists(function ($uq) {
+                                $uq->select(\Illuminate\Support\Facades\DB::raw(1))
+                                    ->from('users')
+                                    ->whereColumn('users.email', 'penyusun_applications.email')
+                                    ->whereNull('users.deleted_at');
+                            });
+                    });
+            })
+            ->where(function ($q) {
+                $q->whereNull('periode_id')
+                    ->orWhereHas('periode', fn ($pq) => $pq->where('status', '!=', 'archived'));
+            })
             ->exists();
     }
 

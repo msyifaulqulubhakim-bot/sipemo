@@ -6,6 +6,7 @@ use App\Models\PenyusunApplication;
 use App\Models\Jurusan;
 use App\Models\MataKuliah;
 use App\Rules\EmailNotValidatedByAdmin;
+use App\Services\PeriodeContextService;
 use App\Services\UserIdentityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -118,8 +119,11 @@ class PenyusunApplicationController extends Controller
         }
 
         $mataKuliah = MataKuliah::find($validated['mata_kuliah_id']);
+        $activePeriode = app(PeriodeContextService::class)->getActivePeriode();
         
         PenyusunApplication::create([
+            'user_id' => $portalUser->id,
+            'periode_id' => $activePeriode?->id,
             'nama_penyusun' => $validated['nama_penyusun'],
             'email' => $validated['email'],
             'no_wa' => $validated['no_wa'] ?? null,

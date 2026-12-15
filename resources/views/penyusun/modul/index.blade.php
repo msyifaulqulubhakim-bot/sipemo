@@ -70,6 +70,7 @@
                 </div>
                 @endif
 
+                @if($application)
                 <div class="mb-6">
                     <h3 class="text-lg font-medium text-gray-900 mb-4">Informasi Modul</h3>
                     <div class="bg-gray-50 rounded-lg overflow-hidden">
@@ -77,6 +78,9 @@
                             <!-- Left Side - Basic Information -->
                             <div class="flex-1 p-4">
                                 <div class="space-y-2">
+                                    @if($periode)
+                                        <p class="text-sm"><strong>Periode:</strong> {{ $periode->nama_periode }}</p>
+                                    @endif
                                     <p class="text-sm"><strong>Nama:</strong> {{ $application->nama_penyusun }}</p>
                                     <p class="text-sm"><strong>Mata Kuliah:</strong> {{ $application->mata_kuliah }}</p>
                                     <p class="text-sm"><strong>SKS:</strong> {{ $application->mataKuliah->sks ?? 'N/A' }} SKS</p>
@@ -161,6 +165,18 @@
                             </div>
                         </div>
                     </div>
+                @else
+                <div class="mb-6 bg-blue-50 border-l-4 border-blue-400 p-4 rounded">
+                    <h3 class="text-sm font-semibold text-blue-900">Belum Ada Pengajuan Disetujui pada Periode Aktif</h3>
+                    <p class="text-xs sm:text-sm text-blue-800 mt-1">
+                        @if(isset($activePeriode) && $activePeriode)
+                            Periode aktif <strong>{{ $activePeriode->nama_periode }}</strong> sedang dibuka. Anda dapat mengajukan penyusunan modul baru dari Dashboard Penyusun.
+                        @else
+                            Saat ini belum ada pengajuan aktif yang disetujui. Riwayat modul dari periode yang telah diarsipkan tetap dapat dilihat secara read-only di bawah ini.
+                        @endif
+                    </p>
+                </div>
+                @endif
 
                     <div class="mb-6">
                         <h3 class="text-lg font-medium text-gray-900 mb-4">Tahap Penyusunan</h3>
@@ -171,9 +187,9 @@
                             @php
                             $modulInTahap = $moduls->where('tahap_id', $tahap->id)->first();
                             $isCurrentlyActive = $tahap->isCurrentlyActive();
-                            $isAccessible = $tahap->isAccessibleForUser($application->id);
-                            $hasUnfinishedModuls = $tahap->hasUnfinishedModuls($application->id);
-                            $canUpload = (isset($activePeriode) && $activePeriode !== null) &&
+                            $isAccessible = $application ? $tahap->isAccessibleForUser($application->id) : false;
+                            $hasUnfinishedModuls = $application ? $tahap->hasUnfinishedModuls($application->id) : false;
+                            $canUpload = $application && (isset($activePeriode) && $activePeriode !== null) &&
                             $isAccessible &&
                             (!$modulInTahap || $modulInTahap->status !== 'approved') &&
                             ($isCurrentlyActive || $hasUnfinishedModuls);
@@ -222,7 +238,7 @@
                                                     @else
                                                     <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-800">
                                                         <div class="w-2 h-2 bg-gray-400 rounded-full mr-1.5"></div>
-                                                        Nonaktif Sementara
+                                                        Nonaktif
                                                     </span>
                                                     @endif
                                                 </div>
@@ -465,6 +481,58 @@
                         </div>
                         @endif
                     </div>
+
+                    @if(isset($archivedApplications) && $archivedApplications->isNotEmpty())
+                    <div class="mt-8 border-t border-gray-200 pt-6">
+                        <h3 class="text-lg font-medium text-gray-900 mb-3">Riwayat Modul Periode Sebelumnya (Arsip)</h3>
+                        <p class="text-xs text-gray-500 mb-4">Arsip bersifat read-only dan tidak dapat diubah atau dihapus.</p>
+
+                        <div class="space-y-4">
+                            @foreach($archivedApplications as $archivedApp)
+                            <div class="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                    <div>
+                                        <span class="text-sm font-semibold text-gray-900">{{ $archivedApp->periode?->nama_periode ?? 'Periode Arsip' }}</span>
+                                        <span class="text-xs text-gray-500 ml-2">• {{ $archivedApp->mata_kuliah }}</span>
+                                    </div>
+                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
+                                        Diarsipkan (Read-Only)
+                                    </span>
+                                </div>
+
+                                @if($archivedApp->moduls->isEmpty())
+                                    <p class="text-xs text-gray-500">Tidak ada modul yang diunggah pada periode ini.</p>
+                                @else
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                        @foreach($archivedApp->moduls as $archivedModul)
+                                        <div class="bg-white border border-gray-200 rounded-md p-3 flex items-center justify-between gap-3">
+                                            <div>
+                                                <p class="text-xs font-semibold text-gray-900">
+                                                    {{ $archivedModul->tahapPenyusunan?->nama_tahap ?? 'Tahap' }} — {{ $archivedModul->judul_modul ?? $archivedModul->file_name }}
+                                                </p>
+                                                <p class="text-xs text-gray-500 mt-0.5">Status: {{ ucfirst($archivedModul->status) }}</p>
+                                            </div>
+                                            <div class="flex items-center gap-2 shrink-0">
+                                                <a href="{{ route('penyusun.modul.show', $archivedModul) }}"
+                                                   class="text-xs font-medium text-blue-600 hover:text-blue-800">
+                                                    Lihat
+                                                </a>
+                                                @if($archivedModul->file_path)
+                                                <a href="{{ route('penyusun.modul.download', $archivedModul) }}"
+                                                   class="text-xs font-medium text-gray-600 hover:text-gray-800">
+                                                    Unduh
+                                                </a>
+                                                @endif
+                                            </div>
+                                        </div>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </div>
+                            @endforeach
+                        </div>
+                    </div>
+                    @endif
 
                 </div>
             </div>

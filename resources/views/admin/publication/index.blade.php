@@ -109,6 +109,20 @@
             </div>
         </div>
 
+        <!-- Filter & Pencarian -->
+        <x-modul-search-filter
+            :action="route('admin.publication.index')"
+            :reset-url="route('admin.publication.index')"
+            :status-options="[
+                '' => 'Semua Status',
+                'approved' => 'Disetujui',
+                'rejected' => 'Ditolak',
+                'pending' => 'Menunggu Validasi',
+                'siap_upload' => 'Siap Upload',
+                'belum_tersedia' => 'Belum Tersedia',
+            ]"
+        />
+
         @if($penyusunsByJurusanWithAll->count() > 0)
             @foreach($penyusunsByJurusanWithAll as $namaJurusan => $penyusuns)
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg mb-4 sm:mb-6">
@@ -243,6 +257,12 @@
                     </div>
                 </div>
             @endforeach
+
+            @if(isset($penyusunsPaginator) && $penyusunsPaginator->hasPages())
+                <div class="mt-4">
+                    {{ $penyusunsPaginator->links() }}
+                </div>
+            @endif
         @else
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-4 sm:p-6 text-center">
@@ -250,8 +270,13 @@
                         <svg class="mx-auto h-10 w-10 sm:h-12 sm:w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
-                        <h3 class="mt-2 text-sm font-medium text-gray-900">Belum ada publikasi</h3>
-                        <p class="mt-1 text-xs sm:text-sm text-gray-500">Belum ada publikasi modul yang perlu divalidasi.</p>
+                        @if(request()->filled('search') || request()->filled('status'))
+                            <h3 class="mt-2 text-sm font-medium text-gray-900">Data tidak ditemukan</h3>
+                            <p class="mt-1 text-xs sm:text-sm text-gray-500">Tidak ada publikasi modul yang sesuai dengan kriteria pencarian atau filter.</p>
+                        @else
+                            <h3 class="mt-2 text-sm font-medium text-gray-900">Belum ada publikasi</h3>
+                            <p class="mt-1 text-xs sm:text-sm text-gray-500">Belum ada publikasi modul yang perlu divalidasi.</p>
+                        @endif
                     </div>
                 </div>
             </div>

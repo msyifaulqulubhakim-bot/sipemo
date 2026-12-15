@@ -4,8 +4,10 @@ namespace App\Http\Controllers\Lpm;
 
 use App\Http\Controllers\Controller;
 use App\Models\FinalDraft;
+use App\Services\ApprovedPenyusunFilterService;
 use App\Services\NotificationService;
 use App\Services\PeriodeArchivingService;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -13,40 +15,42 @@ use Illuminate\Support\Facades\Log;
 
 class FinalDraftController extends Controller
 {
-    public function index()
+    public function index(Request $request, PeriodeContextService $periodeContext)
     {
-        // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-        $penyusuns = \App\Models\PenyusunApplication::where('status', 'approved')
-            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $selectedPeriodeId = $request->filled('periode_id') ? (int) $request->periode_id : null;
 
-        // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)
-        $allJurusans = \App\Models\Jurusan::whereHas('mataKuliah')->orderBy('id', 'asc')->get();
+        $baseQuery = \App\Models\PenyusunApplication::where('status', 'approved')
+            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($baseQuery, $selectedPeriodeId, $activePeriode);
 
-        // Kelompokkan penyusun berdasarkan jurusan
-        $penyusunsByJurusan = $penyusuns->groupBy(function($penyusun) {
-            return $penyusun->mataKuliah->jurusan->nama_jurusan ?? 'Lainnya';
-        });
+        $totalPenyusun = (clone $baseQuery)->count();
 
-        // Pastikan semua jurusan ada dalam array, meskipun kosong
-        $penyusunsByJurusanWithAll = collect();
-        foreach($allJurusans as $jurusan) {
-            $penyusunsByJurusanWithAll->put($jurusan->nama_jurusan, $penyusunsByJurusan->get($jurusan->nama_jurusan, collect()));
-        }
+        $filterService = app(ApprovedPenyusunFilterService::class);
+        $filterService->applySearch($baseQuery, $request, ['finalDrafts']);
+        $filterService->applyFinalDraftStatus($baseQuery, $request, [
+            'approved_by_reviewer',
+            'approved',
+            'rejected',
+            'pending_review',
+            'rejected_by_reviewer',
+        ]);
 
-        // Tambahkan jurusan "Lainnya" jika ada penyusun tanpa jurusan
-        if($penyusunsByJurusan->has('Lainnya')) {
-            $penyusunsByJurusanWithAll->put('Lainnya', $penyusunsByJurusan->get('Lainnya'));
-        }
+        $penyusunsPaginator = $baseQuery->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
 
-        // Ambil final drafts untuk statistik
+        $penyusunsByJurusanWithAll = $filterService->groupPaginatedByJurusan($penyusunsPaginator, $request);
+
+        // Ambil final drafts untuk statistik (sesuai periode aktif atau periode yang dipilih)
         $finalDrafts = FinalDraft::whereIn('status', ['approved_by_reviewer', 'approved', 'rejected'])
+            ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, $selectedPeriodeId, $activePeriode))
             ->with(['penyusunApplication', 'mataKuliah', 'lpmValidator'])
             ->orderBy('created_at', 'desc')
             ->get();
-        
-        return view('lpm.final-draft.index', compact('penyusunsByJurusanWithAll', 'finalDrafts'));
+
+        return view('lpm.final-draft.index', compact('penyusunsByJurusanWithAll', 'finalDrafts', 'penyusunsPaginator', 'totalPenyusun', 'activePeriode'));
     }
 
     public function show(FinalDraft $finalDraft)

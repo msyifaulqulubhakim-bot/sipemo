@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\PublicationModul;
 use App\Models\PenyusunApplication;
 use App\Models\FinalDraft;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -13,23 +14,26 @@ use Illuminate\Support\Facades\Log;
 
 class PublicationController extends Controller
 {
-    public function index()
+    public function index(PeriodeContextService $periodeContext)
     {
         $user = Auth::user();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $activeApplication = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
-        // Ambil aplikasi penyusun yang sudah disetujui
-        $penyusunApplications = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->with(['mataKuliah', 'finalDrafts', 'publicationModuls'])
-            ->get();
+        $penyusunApplications = $activeApplication
+            ? collect([$activeApplication->load(['mataKuliah', 'finalDrafts', 'publicationModuls', 'periode'])])
+            : collect();
 
-        return view('penyusun.publication.index', compact('penyusunApplications'));
+        $archivedApplications = $periodeContext->getArchivedApplicationsForPenyusun($user);
+        $archivedApplications->load(['mataKuliah', 'finalDrafts', 'publicationModuls', 'periode']);
+
+        return view('penyusun.publication.index', compact('penyusunApplications', 'archivedApplications', 'activePeriode'));
     }
 
     public function create(PenyusunApplication $penyusunApplication)
     {
         // Pastikan aplikasi milik user yang login
-        if ($penyusunApplication->email !== Auth::user()->email) {
+        if (!$penyusunApplication->belongsToAuthUser(Auth::user())) {
             abort(403);
         }
 
@@ -71,8 +75,12 @@ class PublicationController extends Controller
     public function store(Request $request, PenyusunApplication $penyusunApplication)
     {
         // Pastikan aplikasi milik user yang login
-        if ($penyusunApplication->email !== Auth::user()->email) {
+        if (!$penyusunApplication->belongsToAuthUser(Auth::user())) {
             abort(403);
+        }
+
+        if ($penyusunApplication->status !== 'approved') {
+            abort(403, 'Aplikasi belum disetujui.');
         }
 
         // Pastikan periode belum diarsipkan (read-only)
@@ -200,20 +208,22 @@ class PublicationController extends Controller
 
     public function show(PublicationModul $publicationModul)
     {
+        $publicationModul->loadMissing('penyusunApplication');
         // Pastikan publikasi milik user yang login
-        if ($publicationModul->penyusunApplication->email !== Auth::user()->email) {
+        if (!$publicationModul->penyusunApplication || !$publicationModul->penyusunApplication->belongsToAuthUser(Auth::user())) {
             abort(403);
         }
 
-        $publicationModul->load(['penyusunApplication.mataKuliah', 'finalDraft', 'validator']);
+        $publicationModul->load(['penyusunApplication.mataKuliah', 'penyusunApplication.periode', 'finalDraft', 'validator']);
 
         return view('penyusun.publication.show', compact('publicationModul'));
     }
 
     public function downloadFinalModul(PublicationModul $publicationModul)
     {
+        $publicationModul->loadMissing('penyusunApplication');
         // Pastikan publikasi milik user yang login
-        if ($publicationModul->penyusunApplication->email !== Auth::user()->email) {
+        if (!$publicationModul->penyusunApplication || !$publicationModul->penyusunApplication->belongsToAuthUser(Auth::user())) {
             abort(403);
         }
 
@@ -229,8 +239,9 @@ class PublicationController extends Controller
 
     public function downloadSertifikatHki(PublicationModul $publicationModul)
     {
+        $publicationModul->loadMissing('penyusunApplication');
         // Pastikan publikasi milik user yang login
-        if ($publicationModul->penyusunApplication->email !== Auth::user()->email) {
+        if (!$publicationModul->penyusunApplication || !$publicationModul->penyusunApplication->belongsToAuthUser(Auth::user())) {
             abort(403);
         }
 

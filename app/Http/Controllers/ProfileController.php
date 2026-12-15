@@ -3,9 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Models\MataKuliah;
+use App\Models\PenyusunApplication;
+use App\Models\ReviewerApplication;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\View\View;
 
@@ -67,7 +71,32 @@ class ProfileController extends Controller
 
         Auth::logout();
 
-        $user->delete();
+        DB::transaction(function () use ($user) {
+            PenyusunApplication::whereNull('user_id')
+                ->where('email', $user->email)
+                ->update(['user_id' => $user->id]);
+
+            ReviewerApplication::whereNull('user_id')
+                ->where('email', $user->email)
+                ->update(['user_id' => $user->id]);
+
+            $affectedMkIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id');
+            $user->assignedMataKuliahs()->detach();
+
+            foreach ($affectedMkIds as $mkId) {
+                $fallbackReviewerId = DB::table('mata_kuliah_reviewer')
+                    ->where('mata_kuliah_id', $mkId)
+                    ->value('reviewer_id');
+                MataKuliah::whereKey($mkId)->update(['reviewer_id' => $fallbackReviewerId]);
+            }
+
+            $user->forceFill([
+                'is_active' => false,
+                'remember_token' => null,
+            ])->save();
+
+            $user->delete();
+        });
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

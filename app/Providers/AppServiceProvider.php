@@ -14,6 +14,7 @@ use App\Models\FinalDraft;
 use App\Models\PublicationModul;
 use App\Models\PenyusunApplication;
 use App\Models\TahapPenyusunan;
+use App\Services\PeriodeContextService;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -51,12 +52,25 @@ class AppServiceProvider extends ServiceProvider
 
             $user = Auth::user();
 
-            // Hanya hitung yang relevan untuk masing-masing role
+            // Hanya hitung yang relevan untuk masing-masing role (sesuai konteks periode aktif)
+            $periodeContext = app(PeriodeContextService::class);
+            $activePeriode = $periodeContext->getActivePeriode();
+
             if ($user->is_admin) {
-                $pendingApplications = \App\Models\PenyusunApplication::where('status', 'pending')->count();
-                $modulDalamProses = Modul::where('status', 'pending')->count();
-                $finalModulPending = FinalDraft::whereIn('status', ['pending_review', 'approved_by_reviewer'])->count();
-                $publikasiModulPending = PublicationModul::where('status', 'pending')->orWhereNull('validated_at')->count();
+                $pendingApplications = $periodeContext->scopeNotArchived(
+                    \App\Models\PenyusunApplication::where('status', 'pending')
+                )->count();
+                $modulDalamProses = Modul::where('status', 'pending')
+                    ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
+                    ->count();
+                $finalModulPending = FinalDraft::whereIn('status', ['pending_review', 'approved_by_reviewer'])
+                    ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
+                    ->count();
+                $publikasiModulPending = PublicationModul::where(function ($q) {
+                    $q->where('status', 'pending')->orWhereNull('validated_at');
+                })
+                    ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
+                    ->count();
 
                 // Build admin notification items
                 $notificationItems[] = [
@@ -82,19 +96,17 @@ class AppServiceProvider extends ServiceProvider
             }
 
             if ($user->is_penyusun) {
-                // Hitung indikator untuk penyusun
-                $applications = PenyusunApplication::where('email', $user->email)
-                    ->where('status', 'approved')
-                    ->get();
+                // Hitung indikator hanya untuk aplikasi penyusun pada periode aktif berjalan
+                $activePeriode = $periodeContext->getActivePeriode();
+                $activeApplication = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
+                $applications = $activeApplication ? collect([$activeApplication]) : collect();
 
                 $penyusunUploadModulAvailable = 0;
                 $penyusunFinalDraftReady = 0;
                 $penyusunPublicationReady = 0;
 
-                if ($applications->count() > 0) {
-                    // Ambil tahap dari periode aktif sistem
-                    $activePeriode = \App\Models\PeriodePenyusunan::active()->with('tahapPenyusunans')->first();
-                    $tahaps = $activePeriode ? $activePeriode->tahapPenyusunans : collect();
+                if ($applications->count() > 0 && $activePeriode) {
+                    $tahaps = $activePeriode->tahapPenyusunans;
 
                     foreach ($applications as $application) {
                         // 1) Kesiapan upload modul per tahap (reminder jika boleh upload sekarang)
@@ -172,12 +184,18 @@ class AppServiceProvider extends ServiceProvider
                     $navbarNotifications['penyusunUploadModulAvailable'] = $penyusunUploadModulAvailable;
                     $navbarNotifications['penyusunFinalDraftReady'] = $penyusunFinalDraftReady;
                     $navbarNotifications['penyusunPublicationReady'] = $penyusunPublicationReady;
+                } else {
+                    $navbarNotifications['penyusunUploadModulAvailable'] = 0;
+                    $navbarNotifications['penyusunFinalDraftReady'] = 0;
+                    $navbarNotifications['penyusunPublicationReady'] = 0;
                 }
             }
 
             if ($user->is_lpm) {
-                // LPM: jumlah final draft yang sudah disetujui reviewer tapi belum divalidasi LPM
-                $finalModulPending = FinalDraft::where('status', 'approved_by_reviewer')->count();
+                // LPM: jumlah final draft periode aktif yang sudah disetujui reviewer tapi belum divalidasi LPM
+                $finalModulPending = FinalDraft::where('status', 'approved_by_reviewer')
+                    ->whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode))
+                    ->count();
 
                 $notificationItems[] = [
                     'label' => 'Final Draft menunggu validasi LPM',
@@ -187,10 +205,13 @@ class AppServiceProvider extends ServiceProvider
             }
 
             if ($user->is_reviewer) {
-                // Reviewer: jumlah tugas review final draft yang masih menunggu penilaiannya
+                // Reviewer: jumlah tugas review final draft yang masih menunggu penilaiannya pada periode non-arsip
                 $reviewerPending = \App\Models\FinalDraftReview::where('reviewer_id', $user->id)
                     ->where('task_status', \App\Models\FinalDraftReview::TASK_PENDING)
-                    ->whereHas('finalDraft', fn ($q) => $q->where('status', 'pending_review'))
+                    ->whereHas('finalDraft', function ($q) use ($periodeContext) {
+                        $q->where('status', 'pending_review')
+                            ->whereHas('penyusunApplication', fn ($qp) => $periodeContext->scopeNotArchived($qp));
+                    })
                     ->count();
 
                 $notificationItems[] = [

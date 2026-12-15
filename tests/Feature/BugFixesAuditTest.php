@@ -261,6 +261,8 @@ class BugFixesAuditTest extends TestCase
 
     public function test_bug2_tahap_countdown_formats_cleanly_and_ignores_active_or_completed(): void
     {
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 21, 56, 50, config('app.timezone')));
+
         PeriodePenyusunan::where('status', 'active')->update(['status' => 'draft']);
 
         $periode = PeriodePenyusunan::create([
@@ -285,7 +287,6 @@ class BugFixesAuditTest extends TestCase
 
         // Case A: < 1 day remaining (2026-11-29 21:56:50 vs 2026-11-30 00:00:00)
         $this->actingAs($penyusun);
-        Carbon::setTestNow(Carbon::create(2026, 11, 29, 21, 56, 50, config('app.timezone')));
         $htmlLessThanOneDay = $this->blade('<x-notification-summary :penyusun-applications="$apps" />', ['apps' => $apps]);
         $this->assertStringContainsString('Tahap 4 akan dimulai dalam kurang dari 1 hari.', $htmlLessThanOneDay);
         $this->assertDoesNotMatchRegularExpression('/\d+\.\d+\s*hari/', strip_tags($htmlLessThanOneDay));

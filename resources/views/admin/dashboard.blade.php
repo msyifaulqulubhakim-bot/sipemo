@@ -32,20 +32,42 @@
         <!-- Summary Statistics -->
         <div class="mt-6 grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6">
             @php
+                $periodeContext = app(\App\Services\PeriodeContextService::class);
+                $activePeriode = $periodeContext->getActivePeriode();
+                $scopeActiveApp = fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, null, $activePeriode);
+
                 $totalJurusan = \App\Models\Jurusan::count();
                 $totalMataKuliah = \App\Models\MataKuliah::count();
                 $totalPenyusun = \App\Models\User::where('is_penyusun', true)->count();
                 
-                $totalModulSelesai = \App\Models\Modul::where('status', 'approved')->count();
-                $modulDalamProses = \App\Models\Modul::where('status', 'pending')->count();
+                $totalModulSelesai = \App\Models\Modul::where('status', 'approved')
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
+                $modulDalamProses = \App\Models\Modul::where('status', 'pending')
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
                 
-                $totalFinalModul = \App\Models\FinalDraft::where('status', 'approved')->whereNotNull('lpm_validated_at')->count();
-                $finalModulPending = \App\Models\FinalDraft::where('status', 'pending')->orWhereNull('lpm_validated_at')->count();
+                $totalFinalModul = \App\Models\FinalDraft::where('status', 'approved')
+                    ->whereNotNull('lpm_validated_at')
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
+                $finalModulPending = \App\Models\FinalDraft::where(function ($q) {
+                        $q->where('status', 'pending')->orWhereNull('lpm_validated_at');
+                    })
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
                 
-                $totalPublikasiModul = \App\Models\PublicationModul::where('status', 'approved')->whereNotNull('validated_at')->count();
-                $publikasiModulPending = \App\Models\PublicationModul::where('status', 'pending')->orWhereNull('validated_at')->count();
+                $totalPublikasiModul = \App\Models\PublicationModul::where('status', 'approved')
+                    ->whereNotNull('validated_at')
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
+                $publikasiModulPending = \App\Models\PublicationModul::where(function ($q) {
+                        $q->where('status', 'pending')->orWhereNull('validated_at');
+                    })
+                    ->whereHas('penyusunApplication', $scopeActiveApp)
+                    ->count();
                 
-                $mataKuliahDalamProses = \App\Models\MataKuliah::whereHas('moduls')->count();
+                $mataKuliahDalamProses = \App\Models\MataKuliah::whereHas('moduls.penyusunApplication', $scopeActiveApp)->count();
                 $mataKuliahBelumDibuat = $totalMataKuliah - $mataKuliahDalamProses;
             @endphp
 

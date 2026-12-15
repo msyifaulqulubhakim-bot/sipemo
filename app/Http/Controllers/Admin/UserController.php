@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\MataKuliah;
+use App\Models\PenyusunApplication;
 use App\Models\ReviewerApplication;
 use App\Models\User;
 use App\Services\UserIdentityService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -14,10 +17,25 @@ use Illuminate\Validation\Rule;
 
 class UserController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $users = User::orderBy('name')->paginate(10);
-        
+        $query = User::query();
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            if ($search !== '') {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%")
+                        ->orWhere('nidn', 'like', "%{$search}%");
+                });
+            }
+        }
+
+        $users = $query->orderBy('name')
+            ->paginate(10)
+            ->withQueryString();
+
         return view('admin.user.index', compact('users'));
     }
 
@@ -32,7 +50,13 @@ class UserController extends Controller
 
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->whereNull('deleted_at'),
+            ],
             'username' => ['nullable', 'string', 'max:100', 'regex:/^[a-zA-Z0-9._-]+$/'],
             'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
             'nidn' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
@@ -72,6 +96,9 @@ class UserController extends Controller
         if ($wantsReviewer) {
             $hasApprovedReviewerApp = ReviewerApplication::where('email', $request->email)
                 ->where('status', 'approved')
+                ->where(function ($q) {
+                    $q->whereNull('user_id')->orWhereHas('user');
+                })
                 ->exists();
 
             if (!$hasApprovedReviewerApp) {
@@ -112,6 +139,13 @@ class UserController extends Controller
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
             ]);
 
+            if ($wantsReviewer) {
+                ReviewerApplication::whereNull('user_id')
+                    ->where('email', $user->email)
+                    ->where('status', 'approved')
+                    ->update(['user_id' => $user->id]);
+            }
+
             Log::info('User created by admin', [
                 'user_id' => $user->id,
                 'user_name' => $user->name,
@@ -134,7 +168,7 @@ class UserController extends Controller
 
     public function edit(User $user)
     {
-        $latestReviewerApplication = ReviewerApplication::where('email', $user->email)
+        $latestReviewerApplication = ReviewerApplication::forUser($user)
             ->orderByDesc('id')
             ->first();
         $hasApprovedReviewerApplication = $user->hasApprovedReviewerApplication();
@@ -150,7 +184,13 @@ class UserController extends Controller
     {
         $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users,email,' . $user->id,
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'max:255',
+                Rule::unique('users', 'email')->ignore($user->id)->whereNull('deleted_at'),
+            ],
             'username' => ['nullable', 'string', 'max:100', 'regex:/^[a-zA-Z0-9._-]+$/'],
             'nip' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
             'nidn' => ['nullable', 'string', 'max:32', 'regex:/^\d+$/'],
@@ -211,8 +251,14 @@ class UserController extends Controller
 
         $wantsReviewer = $request->boolean('is_reviewer');
         if ($wantsReviewer) {
-            $hasApprovedReviewerApp = ReviewerApplication::where('email', $request->email)
-                ->where('status', 'approved')
+            $hasApprovedReviewerApp = ReviewerApplication::where('status', 'approved')
+                ->where(function ($q) use ($user, $request) {
+                    $q->where('user_id', $user->id)
+                        ->orWhere(function ($legacy) use ($user, $request) {
+                            $legacy->whereNull('user_id')
+                                ->whereIn('email', array_unique([$user->email, $request->email]));
+                        });
+                })
                 ->exists();
 
             if (!$hasApprovedReviewerApp) {
@@ -291,8 +337,35 @@ class UserController extends Controller
 
             $userName = $user->name;
             $userEmail = $user->email;
-            
-            $user->delete();
+
+            DB::transaction(function () use ($user) {
+                // Tambatkan aplikasi lama yang belum memiliki user_id ke akun lama sebelum soft delete
+                PenyusunApplication::whereNull('user_id')
+                    ->where('email', $user->email)
+                    ->update(['user_id' => $user->id]);
+
+                ReviewerApplication::whereNull('user_id')
+                    ->where('email', $user->email)
+                    ->update(['user_id' => $user->id]);
+
+                // Lepas penugasan mata kuliah Reviewer untuk pengajuan baru (riwayat review Final Draft tetap utuh)
+                $affectedMkIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id');
+                $user->assignedMataKuliahs()->detach();
+
+                foreach ($affectedMkIds as $mkId) {
+                    $fallbackReviewerId = DB::table('mata_kuliah_reviewer')
+                        ->where('mata_kuliah_id', $mkId)
+                        ->value('reviewer_id');
+                    MataKuliah::whereKey($mkId)->update(['reviewer_id' => $fallbackReviewerId]);
+                }
+
+                $user->forceFill([
+                    'is_active' => false,
+                    'remember_token' => null,
+                ])->save();
+
+                $user->delete();
+            });
 
             Log::info('User deleted by admin', [
                 'deleted_user_name' => $userName,

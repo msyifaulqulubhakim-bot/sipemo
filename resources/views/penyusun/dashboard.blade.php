@@ -16,6 +16,51 @@
             </div>
         </div>
 
+        <!-- Banner Konteks Periode Aktif -->
+        @if(!isset($activePeriode) || !$activePeriode)
+            <div class="mb-6 mx-4 sm:mx-0 bg-amber-50 border-l-4 border-amber-400 p-4 rounded-r-lg shadow-sm">
+                <p class="text-sm font-semibold text-amber-900">Belum Ada Periode Penyusunan Aktif</p>
+                <p class="text-xs sm:text-sm text-amber-800 mt-1">
+                    Saat ini belum ada periode penyusunan modul yang berstatus aktif. Progres siklus baru akan dimulai setelah Admin membuka periode aktif berikutnya.
+                </p>
+            </div>
+        @elseif(!isset($activeApplication) || !$activeApplication)
+            <div class="mb-6 mx-4 sm:mx-0 bg-blue-50 border-l-4 border-blue-500 p-4 rounded-r-lg shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <p class="text-sm font-semibold text-blue-900">
+                            Periode Aktif: {{ $activePeriode->nama_periode }}
+                        </p>
+                        @if($penyusunApplications->isNotEmpty())
+                            <p class="text-xs sm:text-sm text-blue-800 mt-1">
+                                Pengajuan Anda untuk periode aktif sedang berstatus
+                                <span class="font-semibold">{{ strtoupper($penyusunApplications->first()->status) }}</span>.
+                            </p>
+                        @else
+                            <p class="text-xs sm:text-sm text-blue-800 mt-1">
+                                Anda belum memiliki pengajuan penyusunan pada periode aktif ini. Ajukan mata kuliah untuk memulai siklus penyusunan baru.
+                            </p>
+                        @endif
+                    </div>
+                    @if($penyusunApplications->isEmpty() || $penyusunApplications->first()->status === 'rejected')
+                        <a href="{{ route('penyusun.apply.create') }}"
+                           class="inline-flex items-center px-4 py-2 bg-blue-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-blue-700 shrink-0">
+                            Ajukan Penyusunan Periode Baru
+                        </a>
+                    @endif
+                </div>
+            </div>
+        @else
+            <div class="mb-6 mx-4 sm:mx-0 bg-green-50 border-l-4 border-green-500 p-4 rounded-r-lg shadow-sm">
+                <p class="text-sm font-semibold text-green-900">
+                    Periode Aktif: {{ $activePeriode->nama_periode }}
+                </p>
+                <p class="text-xs sm:text-sm text-green-800 mt-1">
+                    Mata Kuliah: <span class="font-medium">{{ $activeApplication->mata_kuliah }}</span>
+                </p>
+            </div>
+        @endif
+
         <!-- Notification Summary -->
         <x-notification-summary :penyusun-applications="$penyusunApplications" />
 
@@ -71,15 +116,15 @@
                     </div>
                     <div class="mt-4">
                         @php
-                            $application = \App\Models\PenyusunApplication::where('email', auth()->user()->email)
-                                ->where('status', 'approved')
-                                ->first();
+                            $application = $activeApplication ?? null;
                             $allTahapsValidated = false;
-                            if ($application) {
-                                $moduls = \App\Models\Modul::where('penyusun_application_id', $application->id)
-                                    ->where('status', 'approved')
-                                    ->count();
-                                $allTahapsValidated = $moduls >= 4;
+                            if ($application && $application->status === 'approved') {
+                                $modulQuery = \App\Models\Modul::where('penyusun_application_id', $application->id)
+                                    ->where('status', 'approved');
+                                if ($application->periode_id) {
+                                    $modulQuery->whereHas('tahapPenyusunan', fn ($q) => $q->where('periode_id', $application->periode_id));
+                                }
+                                $allTahapsValidated = $modulQuery->count() >= 4;
                             }
                         @endphp
                         
@@ -169,6 +214,70 @@
                 </div>
             </div>
         </div>
+
+        @if(isset($archivedApplications) && $archivedApplications->isNotEmpty())
+            <div class="mt-8 px-4 sm:px-0">
+                <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg ring-1 ring-gray-200">
+                    <div class="p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <h3 class="text-lg font-semibold text-gray-900">Riwayat Periode Sebelumnya (Arsip)</h3>
+                                <p class="text-xs sm:text-sm text-gray-500">Data siklus penyusunan yang telah diarsipkan bersifat read-only.</p>
+                            </div>
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700">
+                                {{ $archivedApplications->count() }} arsip
+                            </span>
+                        </div>
+
+                        <div class="space-y-3">
+                            @foreach($archivedApplications as $archivedApp)
+                                @php
+                                    $archivedFinalDraft = $archivedApp->finalDrafts->first();
+                                    $archivedPublication = $archivedApp->publicationModuls->first();
+                                    $archivedApprovedModuls = $archivedApp->moduls->where('status', 'approved')->count();
+                                @endphp
+                                <div class="border border-gray-200 rounded-lg p-4 bg-gray-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                    <div>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <span class="text-sm font-semibold text-gray-900">
+                                                {{ $archivedApp->periode?->nama_periode ?? 'Periode Sebelumnya' }}
+                                            </span>
+                                            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-200 text-gray-700">
+                                                Arsip (Read-Only)
+                                            </span>
+                                        </div>
+                                        <p class="text-sm text-gray-700 mt-1">{{ $archivedApp->mata_kuliah }}</p>
+                                        <p class="text-xs text-gray-500 mt-0.5">
+                                            Modul disetujui: {{ $archivedApprovedModuls }}
+                                            @if($archivedFinalDraft)
+                                                • Final Draft: {{ $archivedFinalDraft->status }}
+                                            @endif
+                                            @if($archivedPublication)
+                                                • Publikasi: {{ $archivedPublication->status }}
+                                            @endif
+                                        </p>
+                                    </div>
+                                    <div class="flex flex-wrap gap-2">
+                                        @if($archivedFinalDraft)
+                                            <a href="{{ route('penyusun.final-draft.show', $archivedFinalDraft) }}"
+                                               class="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium text-gray-700 bg-white hover:bg-gray-100">
+                                                Lihat Final Draft
+                                            </a>
+                                        @endif
+                                        @if($archivedPublication)
+                                            <a href="{{ route('penyusun.publication.show', $archivedPublication) }}"
+                                               class="inline-flex items-center px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium text-gray-700 bg-white hover:bg-gray-100">
+                                                Lihat Publikasi
+                                            </a>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     </div>
 </div>
 @endsection

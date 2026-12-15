@@ -79,6 +79,19 @@
             </div>
         </div>
 
+        <!-- Filter & Pencarian -->
+        <x-modul-search-filter
+            :action="route('admin.modul.index')"
+            :reset-url="route('admin.modul.index')"
+            :status-options="[
+                '' => 'Semua Status',
+                'pending' => 'Menunggu Validasi',
+                'rejected' => 'Ditolak / Perlu Revisi',
+                'selesai' => 'Selesai',
+                'belum_diunggah' => 'Tahap Belum Diunggah',
+            ]"
+        />
+
         @if($penyusunsByJurusanWithAll->count() > 0)
             @foreach($penyusunsByJurusanWithAll as $namaJurusan => $penyusuns)
                 <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg mb-6">
@@ -227,10 +240,20 @@
                     </div>
                 </div>
             @endforeach
+
+            @if(isset($penyusunsPaginator) && $penyusunsPaginator->hasPages())
+                <div class="mt-4">
+                    {{ $penyusunsPaginator->links() }}
+                </div>
+            @endif
         @else
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6 text-center">
-                    <p class="text-gray-500">Belum ada jurusan yang terdaftar.</p>
+                    @if(request()->filled('search') || request()->filled('status'))
+                        <p class="text-gray-500">Tidak ada data modul yang sesuai dengan kriteria pencarian atau filter.</p>
+                    @else
+                        <p class="text-gray-500">Belum ada jurusan yang terdaftar.</p>
+                    @endif
                 </div>
             </div>
         @endif

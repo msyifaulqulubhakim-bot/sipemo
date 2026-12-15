@@ -11,9 +11,22 @@ class JurusanController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $jurusan = Jurusan::withCount('mataKuliah')->paginate(10);
+        $query = Jurusan::withCount('mataKuliah');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            if ($search !== '') {
+                $query->where(function ($q) use ($search) {
+                    $q->where('nama_jurusan', 'like', "%{$search}%")
+                        ->orWhere('kode_jurusan', 'like', "%{$search}%");
+                });
+            }
+        }
+
+        $jurusan = $query->paginate(10)->withQueryString();
+
         return view('admin.jurusan.index', compact('jurusan'));
     }
 

@@ -196,7 +196,7 @@
                                                     <span class="text-gray-400">{{ $hist->created_at?->format('d M Y H:i') }}</span>
                                                 </div>
                                                 @if($hist->reviewer)
-                                                    <div class="text-gray-600">Reviewer: {{ $hist->reviewer->name }}</div>
+                                                    <div class="text-gray-600">Reviewer: {{ $hist->reviewer->name ?? 'Reviewer #' . $hist->reviewer_id }}</div>
                                                 @endif
                                                 @if($hist->decision)
                                                     <div class="text-gray-600">Keputusan: {{ $hist->decision }}</div>

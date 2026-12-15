@@ -466,11 +466,11 @@ class PeriodePenyusunanController extends Controller
             $lockedTahap = TahapPenyusunan::where('id', $tahap->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedTahap->isCompletedStatus()) {
-                return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Selesai dan tidak dapat diubah ke Nonaktif Sementara."];
+                return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Selesai dan tidak dapat diubah ke Nonaktif."];
             }
 
             if ($lockedTahap->isInactiveStatus()) {
-                return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Nonaktif Sementara."];
+                return ['ok' => false, 'message' => "{$lockedTahap->nama_tahap} sudah berstatus Nonaktif."];
             }
 
             $activeCount = TahapPenyusunan::where('periode_id', $lockedPeriode->id)
@@ -490,7 +490,7 @@ class PeriodePenyusunanController extends Controller
                 'deactivated_at' => now(),
             ]);
 
-            $alasan = "Menonaktifkan sementara {$lockedTahap->nama_tahap} (Aktif → Nonaktif Sementara)";
+            $alasan = "Menonaktifkan sementara {$lockedTahap->nama_tahap} (Aktif → Nonaktif)";
             if ($request->filled('alasan')) {
                 $alasan .= ': ' . trim((string) $request->input('alasan'));
             }

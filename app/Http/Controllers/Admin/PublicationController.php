@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\PenyusunApplication;
 use App\Models\PublicationModul;
+use App\Services\ApprovedPenyusunFilterService;
 use App\Services\NotificationService;
 use App\Services\PeriodeArchivingService;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -13,37 +16,34 @@ use Illuminate\Support\Facades\Log;
 
 class PublicationController extends Controller
 {
-    public function index()
+    public function index(Request $request, PeriodeContextService $periodeContext)
     {
-        // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-        $penyusuns = \App\Models\PenyusunApplication::where('status', 'approved')
-            ->with(['user', 'mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
-            ->orderBy('created_at', 'desc')
-            ->get();
+        $activePeriode = $periodeContext->getActivePeriode();
 
-        // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)
-        $allJurusans = \App\Models\Jurusan::whereHas('mataKuliah')->orderBy('id', 'asc')->get();
+        // Hitung summary data dari periode aktif sebelum pencarian, filter status, dan pagination
+        $summaryQuery = PenyusunApplication::where('status', 'approved')
+            ->with(['finalDrafts', 'publicationModuls']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($summaryQuery, null, $activePeriode);
+        $allPenyusuns = $summaryQuery->get();
+        $summary = $this->calculateSummary($allPenyusuns);
 
-        // Kelompokkan penyusun berdasarkan jurusan
-        $penyusunsByJurusan = $penyusuns->groupBy(function($penyusun) {
-            return $penyusun->mataKuliah->jurusan->nama_jurusan ?? 'Lainnya';
-        });
+        // Query pencarian, filter status, dan paginasi (hanya periode aktif)
+        $query = PenyusunApplication::where('status', 'approved')
+            ->with(['user', 'mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($query, null, $activePeriode);
 
-        // Pastikan semua jurusan ada dalam array, meskipun kosong
-        $penyusunsByJurusanWithAll = collect();
-        foreach($allJurusans as $jurusan) {
-            $penyusunsByJurusanWithAll->put($jurusan->nama_jurusan, $penyusunsByJurusan->get($jurusan->nama_jurusan, collect()));
-        }
+        $filterService = app(ApprovedPenyusunFilterService::class);
+        $filterService->applySearch($query, $request, ['finalDrafts', 'publicationModuls']);
+        $filterService->applyPublicationStatus($query, $request);
 
-        // Tambahkan jurusan "Lainnya" jika ada penyusun tanpa jurusan
-        if($penyusunsByJurusan->has('Lainnya')) {
-            $penyusunsByJurusanWithAll->put('Lainnya', $penyusunsByJurusan->get('Lainnya'));
-        }
+        $penyusunsPaginator = $query->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
 
-        // Hitung summary data
-        $summary = $this->calculateSummary($penyusuns);
+        $penyusunsByJurusanWithAll = $filterService->groupPaginatedByJurusan($penyusunsPaginator, $request);
 
-        return view('admin.publication.index', compact('penyusunsByJurusanWithAll', 'summary'));
+        return view('admin.publication.index', compact('penyusunsByJurusanWithAll', 'summary', 'penyusunsPaginator'));
     }
 
     private function calculateSummary($penyusuns)
@@ -119,6 +119,12 @@ class PublicationController extends Controller
 
     public function validate(Request $request, PublicationModul $publicationModul)
     {
+        $publicationModul->loadMissing('penyusunApplication.periode');
+        if ($publicationModul->penyusunApplication?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Publikasi modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         $request->validate([
             'status' => 'required|in:approved,rejected',
             'catatan_admin' => 'nullable|string|max:1000',
@@ -139,7 +145,7 @@ class PublicationController extends Controller
                 'status' => $request->status,
                 'admin_id' => Auth::id(),
                 'admin_name' => Auth::user()->name,
-                'penyusun_name' => $publicationModul->penyusunApplication->user->name ?? $publicationModul->penyusunApplication->nama_penyusun ?? 'Penyusun'
+                'penyusun_name' => $publicationModul->penyusunApplication->user_name ?? 'Penyusun'
             ]);
 
             // Kirim notifikasi email ke Penyusun hanya jika status berubah
@@ -178,6 +184,12 @@ class PublicationController extends Controller
 
     public function resetValidation(PublicationModul $publicationModul)
     {
+        $publicationModul->loadMissing('penyusunApplication.periode');
+        if ($publicationModul->penyusunApplication?->periode?->isArchived()) {
+            return redirect()->back()
+                ->with('error', 'Publikasi modul pada periode yang telah diarsipkan bersifat read-only dan tidak dapat diubah.');
+        }
+
         try {
             $publicationModul->update([
                 'status' => 'pending',

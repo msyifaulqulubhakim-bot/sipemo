@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\FinalDraft;
 use App\Models\PenyusunApplication;
+use App\Services\ApprovedPenyusunFilterService;
+use App\Services\PeriodeContextService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -14,39 +16,40 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinalDraftController extends Controller
 {
-    public function index()
+    public function index(Request $request, PeriodeContextService $periodeContext)
     {
-        // Ambil semua penyusun yang approved dengan relasi yang diperlukan
-        $penyusuns = PenyusunApplication::where('status', 'approved')
-            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls'])
+        $activePeriode = $periodeContext->getActivePeriode();
+        $selectedPeriodeId = $request->filled('periode_id') ? (int) $request->periode_id : null;
+
+        $query = PenyusunApplication::where('status', 'approved')
+            ->with(['mataKuliah.jurusan', 'moduls.tahapPenyusunan', 'finalDrafts', 'publicationModuls']);
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($query, $selectedPeriodeId, $activePeriode);
+
+        $filterService = app(ApprovedPenyusunFilterService::class);
+        $filterService->applySearch($query, $request, ['finalDrafts']);
+        $filterService->applyFinalDraftStatus($query, $request, [
+            'pending_review',
+            'approved_by_reviewer',
+            'approved',
+            'rejected_by_reviewer',
+            'rejected',
+            'pending',
+        ]);
+
+        $penyusunsPaginator = $query->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate(15)
+            ->withQueryString();
+
+        $penyusunsByJurusanWithAll = $filterService->groupPaginatedByJurusan($penyusunsPaginator, $request);
+
+        // Ambil final drafts untuk statistik (hanya periode aktif atau terpilih)
+        $finalDrafts = FinalDraft::whereHas('penyusunApplication', fn ($q) => $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($q, $selectedPeriodeId, $activePeriode))
+            ->with(['penyusunApplication', 'mataKuliah', 'lpmValidator'])
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // Ambil jurusan yang aktif untuk penyusunan modul (S1 dan S2 PJJ PAI)
-        $allJurusans = \App\Models\Jurusan::whereHas('mataKuliah')->orderBy('id', 'asc')->get();
-
-        // Kelompokkan penyusun berdasarkan jurusan
-        $penyusunsByJurusan = $penyusuns->groupBy(function($penyusun) {
-            return $penyusun->mataKuliah->jurusan->nama_jurusan ?? 'Lainnya';
-        });
-
-        // Pastikan semua jurusan ada dalam array, meskipun kosong
-        $penyusunsByJurusanWithAll = collect();
-        foreach($allJurusans as $jurusan) {
-            $penyusunsByJurusanWithAll->put($jurusan->nama_jurusan, $penyusunsByJurusan->get($jurusan->nama_jurusan, collect()));
-        }
-
-        // Tambahkan jurusan "Lainnya" jika ada penyusun tanpa jurusan
-        if($penyusunsByJurusan->has('Lainnya')) {
-            $penyusunsByJurusanWithAll->put('Lainnya', $penyusunsByJurusan->get('Lainnya'));
-        }
-
-        // Ambil final drafts untuk statistik
-        $finalDrafts = FinalDraft::with(['penyusunApplication', 'mataKuliah', 'lpmValidator'])
-            ->orderBy('created_at', 'desc')
-            ->get();
-
-        return view('admin.final-draft.index', compact('penyusunsByJurusanWithAll', 'finalDrafts'));
+        return view('admin.final-draft.index', compact('penyusunsByJurusanWithAll', 'finalDrafts', 'penyusunsPaginator'));
     }
 
     public function show(FinalDraft $finalDraft)
@@ -77,12 +80,14 @@ class FinalDraftController extends Controller
      * Download laporan akhir Monitoring Final Draft Modul dalam format PDF.
      * Data: semua pengusul (penyusun) yang sudah disetujui, termasuk yang belum upload / belum memulai.
      */
-    public function reportPdf()
+    public function reportPdf(PeriodeContextService $periodeContext)
     {
-        $penyusuns = PenyusunApplication::where('status', 'approved')
+        $activePeriode = $periodeContext->getActivePeriode();
+        $penyusunsQuery = PenyusunApplication::where('status', 'approved')
             ->with(['mataKuliah.jurusan', 'finalDrafts' => fn ($q) => $q->orderByDesc('created_at')->limit(1)->with('lpmValidator')])
-            ->orderBy('created_at', 'desc')
-            ->get();
+            ->orderBy('created_at', 'desc');
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($penyusunsQuery, null, $activePeriode);
+        $penyusuns = $penyusunsQuery->get();
 
         $total = $penyusuns->count();
         $approved = $penyusuns->filter(fn ($p) => $p->finalDrafts->first()?->status === 'approved')->count();
@@ -128,16 +133,18 @@ class FinalDraftController extends Controller
      * Download data Monitoring Final Draft Modul dalam format Excel untuk keperluan olah data.
      * Data: semua pengusul (penyusun) yang sudah disetujui, termasuk yang belum upload / belum memulai.
      */
-    public function reportExcel(): StreamedResponse
+    public function reportExcel(PeriodeContextService $periodeContext): StreamedResponse
     {
-        $penyusuns = PenyusunApplication::where('status', 'approved')
+        $activePeriode = $periodeContext->getActivePeriode();
+        $penyusunsQuery = PenyusunApplication::where('status', 'approved')
             ->with([
                 'mataKuliah.jurusan', 
                 'finalDrafts' => fn ($q) => $q->orderByDesc('created_at')->limit(1)->with('lpmValidator'),
                 'publicationModuls' => fn ($q) => $q->orderByDesc('created_at')
             ])
-            ->orderBy('created_at', 'desc')
-            ->get();
+            ->orderBy('created_at', 'desc');
+        $periodeContext->scopeApplicationsToActiveOrSelectedPeriod($penyusunsQuery, null, $activePeriode);
+        $penyusuns = $penyusunsQuery->get();
 
         $fileName = 'Data_Final_Draft_Modul_' . now()->format('Y-m-d') . '.csv';
 

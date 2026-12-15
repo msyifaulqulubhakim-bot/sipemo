@@ -81,7 +81,7 @@ class Modul extends Model
 
     public function validator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'validated_by');
+        return $this->belongsTo(User::class, 'validated_by')->withTrashed();
     }
 
     public function finalDrafts(): HasMany

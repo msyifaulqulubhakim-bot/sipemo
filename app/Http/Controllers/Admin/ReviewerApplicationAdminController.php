@@ -105,7 +105,8 @@ class ReviewerApplicationAdminController extends Controller
                     'default_password' => $passwordPlain,
                 ], 'is_reviewer', User::AUTH_SOURCE_LOCAL);
 
-            // Setujui pendaftaran
+            // Setujui pendaftaran dan hubungkan dengan akun User pemiliknya
+            $application->user_id = $user->id;
             $application->status = 'approved';
             $application->approved_at = now();
             $application->validated_by = Auth::id();
@@ -188,8 +189,10 @@ class ReviewerApplicationAdminController extends Controller
                     Storage::disk('public')->delete($application->sertifikasi_path);
                 }
 
-                // Ambil user
-                $user = User::where('email', $application->email)->first();
+                // Ambil user pemilik aplikasi ini
+                $user = $application->user_id
+                    ? User::find($application->user_id)
+                    : User::where('email', $application->email)->first();
                 if ($user) {
                     // Lepas penugasan masa depan pada pivot & kolom lama (snapshot Final Draft tetap utuh)
                     $affectedMkIds = MataKuliah::where('reviewer_id', $user->id)->pluck('id');

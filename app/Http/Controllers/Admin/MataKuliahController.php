@@ -16,9 +16,25 @@ class MataKuliahController extends Controller
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        $mataKuliah = MataKuliah::with(['jurusan', 'reviewers'])->withCount('reviewers')->orderBy('semester', 'asc')->paginate(10);
+        $query = MataKuliah::with(['jurusan', 'reviewers'])
+            ->withCount('reviewers');
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->input('search'));
+            if ($search !== '') {
+                $query->where(function ($q) use ($search) {
+                    $q->where('nama_mata_kuliah', 'like', "%{$search}%")
+                        ->orWhere('kode_mata_kuliah', 'like', "%{$search}%");
+                });
+            }
+        }
+
+        $mataKuliah = $query->orderBy('semester', 'asc')
+            ->paginate(10)
+            ->withQueryString();
+
         return view('admin.mata-kuliah.index', compact('mataKuliah'));
     }
 

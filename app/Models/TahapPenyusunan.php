@@ -48,12 +48,12 @@ class TahapPenyusunan extends Model
 
     public function activator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'activated_by');
+        return $this->belongsTo(User::class, 'activated_by')->withTrashed();
     }
 
     public function completer(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'completed_by');
+        return $this->belongsTo(User::class, 'completed_by')->withTrashed();
     }
 
     public function moduls(): HasMany
@@ -89,7 +89,7 @@ class TahapPenyusunan extends Model
         return match ($this->status) {
             self::STATUS_ACTIVE => 'Aktif',
             self::STATUS_COMPLETED => 'Selesai',
-            default => 'Nonaktif Sementara',
+            default => 'Nonaktif',
         };
     }
 

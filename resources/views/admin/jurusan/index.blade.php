@@ -25,6 +25,13 @@
             </div>
         @endif
 
+        <x-modul-search-filter
+            :action="route('admin.jurusan.index')"
+            :reset-url="route('admin.jurusan.index')"
+            :show-status="false"
+            placeholder="Cari nama atau kode jurusan..."
+        />
+
         <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
             <div class="p-6">
                 <div class="overflow-x-auto">
@@ -74,7 +81,11 @@
                             @empty
                                 <tr>
                                     <td colspan="5" class="px-6 py-4 text-center text-gray-500">
-                                        Belum ada data jurusan.
+                                        @if(request()->filled('search'))
+                                            Tidak ada data jurusan yang sesuai dengan pencarian.
+                                        @else
+                                            Belum ada data jurusan.
+                                        @endif
                                     </td>
                                 </tr>
                             @endforelse

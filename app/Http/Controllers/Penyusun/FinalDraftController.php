@@ -7,6 +7,7 @@ use App\Models\FinalDraft;
 use App\Models\PenyusunApplication;
 use App\Models\MataKuliah;
 use App\Services\FinalDraftReviewService;
+use App\Services\PeriodeContextService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
@@ -15,20 +16,18 @@ use Illuminate\Support\Str;
 
 class FinalDraftController extends Controller
 {
-    public function index()
+    public function index(PeriodeContextService $periodeContext)
     {
         $user = Auth::user();
-        
-        // Ambil aplikasi penyusun yang sudah disetujui
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->with('mataKuliah')
-            ->first();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
         if (!$application) {
             return redirect()->route('penyusun.dashboard')
-                ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
+                ->with('error', 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.');
         }
+
+        $application->loadMissing(['mataKuliah', 'periode']);
 
         // Cek apakah semua 6 tahap sudah divalidasi
         $allTahapsValidated = $this->checkAllTahapsValidated($application->id);
@@ -49,17 +48,15 @@ class FinalDraftController extends Controller
         return view('penyusun.final-draft.index', compact('application', 'finalDraft', 'reviewerWarning'));
     }
 
-    public function create()
+    public function create(PeriodeContextService $periodeContext)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $activePeriode = $periodeContext->getActivePeriode();
+        $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
         if (!$application) {
             return redirect()->route('penyusun.dashboard')
-                ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
+                ->with('error', 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.');
         }
 
         // Cek apakah semua 6 tahap sudah divalidasi
@@ -90,24 +87,22 @@ class FinalDraftController extends Controller
         return view('penyusun.final-draft.create', compact('application', 'mataKuliah', 'existingFinalDraft', 'reviewerWarning'));
     }
 
-    public function store(Request $request)
+    public function store(Request $request, PeriodeContextService $periodeContext)
     {
         try {
             $user = Auth::user();
-            
-            $application = PenyusunApplication::where('email', $user->email)
-                ->where('status', 'approved')
-                ->first();
+            $activePeriode = $periodeContext->getActivePeriode();
+            $application = $periodeContext->getActiveApplicationForPenyusun($user, $activePeriode);
 
             if (!$application) {
                 if ($request->ajax()) {
                     return response()->json([
                         'success' => false,
-                        'message' => 'Anda belum memiliki aplikasi yang disetujui.'
+                        'message' => 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.'
                     ], 403);
                 }
                 return redirect()->route('penyusun.dashboard')
-                    ->with('error', 'Anda belum memiliki aplikasi yang disetujui.');
+                    ->with('error', 'Anda belum memiliki aplikasi yang disetujui pada periode aktif.');
             }
 
             // Cek apakah semua 6 tahap sudah divalidasi
@@ -379,12 +374,13 @@ class FinalDraftController extends Controller
     public function show(FinalDraft $finalDraft)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $finalDraft->loadMissing('penyusunApplication');
 
-        if (!$application || $finalDraft->penyusun_application_id !== $application->id) {
+        if (
+            !$finalDraft->penyusunApplication
+            || !$finalDraft->penyusunApplication->belongsToAuthUser($user)
+            || $finalDraft->penyusunApplication->status !== 'approved'
+        ) {
             abort(403, 'Anda tidak memiliki akses ke final draft ini.');
         }
 
@@ -407,12 +403,13 @@ class FinalDraftController extends Controller
     public function download(FinalDraft $finalDraft)
     {
         $user = Auth::user();
-        
-        $application = PenyusunApplication::where('email', $user->email)
-            ->where('status', 'approved')
-            ->first();
+        $finalDraft->loadMissing('penyusunApplication');
 
-        if (!$application || $finalDraft->penyusun_application_id !== $application->id) {
+        if (
+            !$finalDraft->penyusunApplication
+            || !$finalDraft->penyusunApplication->belongsToAuthUser($user)
+            || $finalDraft->penyusunApplication->status !== 'approved'
+        ) {
             abort(403, 'Anda tidak memiliki akses ke final draft ini.');
         }
 
@@ -425,12 +422,15 @@ class FinalDraftController extends Controller
 
     private function checkAllTahapsValidated($penyusunApplicationId)
     {
-        // Cek apakah semua 6 tahap sudah divalidasi (approved)
-        $moduls = \App\Models\Modul::where('penyusun_application_id', $penyusunApplicationId)
-            ->where('status', 'approved')
-            ->count();
+        $application = PenyusunApplication::find($penyusunApplicationId);
+        $query = \App\Models\Modul::where('penyusun_application_id', $penyusunApplicationId)
+            ->where('status', 'approved');
 
-        return $moduls >= 4; // Minimal 4 modul harus sudah approved
+        if ($application && $application->periode_id) {
+            $query->whereHas('tahapPenyusunan', fn ($q) => $q->where('periode_id', $application->periode_id));
+        }
+
+        return $query->count() >= 4; // Minimal 4 modul harus sudah approved pada periode terkait
     }
 
     /**

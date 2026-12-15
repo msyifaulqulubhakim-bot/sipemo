@@ -83,7 +83,7 @@
                         <p><strong>Tanggal Pendaftaran:</strong> {{ $penyusunApplication->created_at->format('d M Y H:i') }}</p>
                         @if($penyusunApplication->approved_at)
                             <p><strong>Tanggal Disetujui:</strong> {{ $penyusunApplication->approved_at->format('d M Y H:i') }}</p>
-                            <p><strong>Disetujui oleh:</strong> {{ $penyusunApplication->validator->name }}</p>
+                            <p><strong>Disetujui oleh:</strong> {{ $penyusunApplication->validator->name ?? 'Admin' }}</p>
                         @endif
                     </div>
                 </div>

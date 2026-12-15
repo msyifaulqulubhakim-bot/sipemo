@@ -98,10 +98,6 @@
                 </div>
             </section>
         </main>
-
-        <footer class="px-6 py-6 text-center text-sm text-gray-500">
-        © <a href="{{ url('/') }}" class="hover:underline">SiPeMo</a> {{ date('Y') }} – Developed by <a href="https://suhadip.com" target="_blank" rel="noopener noreferrer" class="hover:underline">Suhadi Parman</a> | All rights reserved.
-        </footer>
     </div>
 
     <!-- Modal Konfirmasi Pendaftaran -->

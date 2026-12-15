@@ -15,7 +15,7 @@
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-3 sm:space-y-0">
                     <div class="flex-1 min-w-0">
                         <h3 class="text-base sm:text-lg font-medium text-gray-900 truncate">{{ $publicationModul->judul_modul }}</h3>
-                        <p class="text-xs sm:text-sm text-gray-600 mt-1 break-words">{{ $publicationModul->penyusunApplication->user->name }} - {{ $publicationModul->penyusunApplication->mataKuliah->nama_mata_kuliah }}</p>
+                        <p class="text-xs sm:text-sm text-gray-600 mt-1 break-words">{{ $publicationModul->penyusunApplication->user_name }} - {{ $publicationModul->penyusunApplication->mataKuliah->nama_mata_kuliah }}</p>
                     </div>
                     <div class="flex-shrink-0">
                         @if($publicationModul->status == 'approved')
@@ -57,12 +57,12 @@
 
                         <div>
                             <dt class="text-xs sm:text-sm font-medium text-gray-500">Penyusun</dt>
-                            <dd class="text-xs sm:text-sm text-gray-900 break-words">{{ $publicationModul->penyusunApplication->user->name }}</dd>
+                            <dd class="text-xs sm:text-sm text-gray-900 break-words">{{ $publicationModul->penyusunApplication->user_name }}</dd>
                         </div>
 
                         <div>
                             <dt class="text-xs sm:text-sm font-medium text-gray-500">Email</dt>
-                            <dd class="text-xs sm:text-sm text-gray-900 break-all">{{ $publicationModul->penyusunApplication->user->email }}</dd>
+                            <dd class="text-xs sm:text-sm text-gray-900 break-all">{{ $publicationModul->penyusunApplication->user_email }}</dd>
                         </div>
 
                         <div>

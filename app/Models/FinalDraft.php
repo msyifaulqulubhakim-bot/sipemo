@@ -47,12 +47,12 @@ class FinalDraft extends Model
 
     public function lpmValidator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'lpm_validated_by');
+        return $this->belongsTo(User::class, 'lpm_validated_by')->withTrashed();
     }
 
     public function reviewerValidator(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'reviewer_validated_by');
+        return $this->belongsTo(User::class, 'reviewer_validated_by')->withTrashed();
     }
 
     public function scopePending($query)
